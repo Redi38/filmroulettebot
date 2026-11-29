@@ -201,6 +201,43 @@ export function togglesGroup(panel, filterKey, title, toggles) {
   }
 }
 
+export function isGroupedByDay(store) {
+  return store.get("group") === "day";
+}
+
+/**
+ * Render a catalog tab's panel: its single-choice rows, then the "Дополнительно"
+ * toggles, which always start with "По дням", then the active-filters badge.
+ *
+ * @param {HTMLElement} panel
+ * @param {object} opts
+ * @param {string} opts.prefix  namespace for the groups' data-filter-key
+ * @param {any} opts.store  see core/filter-store.js; must have a "group" key
+ * @param {Array<[string, string, string[][]]>} opts.segments  [store key, title, options]
+ * @param {object[]} [opts.extraToggles]  more toggles after "По дням"
+ * @param {number} [opts.extraCount]  active filters that live outside the store
+ * @param {() => void} opts.onChange  a stored filter changed
+ */
+export function renderCatalogFilters(panel, {prefix, store, segments, extraToggles = [], extraCount = 0, onChange}) {
+  const setAndNotify = (key) => (value) => {
+    store.set(key, value);
+    onChange();
+  };
+  for (const [key, title, options] of segments) {
+    segmentedGroup(panel, `${prefix}-${key}`, title, options, store.get(key), setAndNotify(key));
+  }
+  togglesGroup(panel, `${prefix}-extras`, "Дополнительно", [
+    {
+      key: "group-day",
+      label: "По дням",
+      active: isGroupedByDay(store),
+      onToggle: (next) => setAndNotify("group")(next ? "day" : "none"),
+    },
+    ...extraToggles,
+  ]);
+  setFilterPanelCount(panel, store.activeCount() + extraCount);
+}
+
 export const ADDED_OPTIONS = [["all", "Все"], ["hide", "Не добавленные"], ["only", "Уже добавленные"]];
 export const TYPE_OPTIONS = [["all", "Все"], ["movie", "Фильмы"], ["series", "Сериалы"]];
 export const SERIES_STATUS_OPTIONS = [

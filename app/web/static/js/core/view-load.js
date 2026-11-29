@@ -1,3 +1,4 @@
+import { TAB_REVISIT_STALE_MS } from "./constants.js";
 import { fadeIn, fadeOut } from "./transitions.js";
 import { errorHtml } from "./utils.js";
 
@@ -41,4 +42,18 @@ export function beginLoad(container, {fresh, skeleton}) {
 export function showLoadError(container, err) {
   container.innerHTML = errorHtml(err);
   fadeIn(container);
+}
+
+/**
+ * When a tab last loaded successfully, so a plain tab revisit can skip the
+ * refetch while the data is recent (see TAB_REVISIT_STALE_MS).
+ */
+export function createRevisitTracker() {
+  /** @type {number | null} */
+  let loadedAt = null;
+  return {
+    markLoaded() { loadedAt = Date.now(); },
+    hasLoaded: () => loadedAt !== null,
+    isRecent: () => loadedAt !== null && Date.now() - loadedAt < TAB_REVISIT_STALE_MS,
+  };
 }

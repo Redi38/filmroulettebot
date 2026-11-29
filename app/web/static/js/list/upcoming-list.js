@@ -1,11 +1,10 @@
-import { openAddSearchModal } from "../core/add-search.js";
 import { api, apiPost } from "../core/api.js";
 import { CHECK_CIRCLE_ICON_SVG, HELP_CIRCLE_ICON_SVG, HOURGLASS_ICON_SVG } from "../core/icons.js";
 import { openCategoryModal } from "../core/modal.js";
 import { skeletonListHtml } from "../core/skeleton.js";
-import { showToast } from "../core/toast.js";
+import { createSearchAddBar } from "../core/search-add-bar.js";
 import { fadeIn, fadeOut } from "../core/transitions.js";
-import { debounce, escapeHtml, imgSrc, placeholderHtml } from "../core/utils.js";
+import { escapeHtml, imgSrc, placeholderHtml } from "../core/utils.js";
 import { showLoadError, showSkeleton } from "../core/view-load.js";
 import { createEditableRow, NO_POSTER_HTML } from "./list-row.js";
 import { humanizeShowcaseDate } from "../showcase/date.js";
@@ -21,25 +20,13 @@ let lastUpcomingRaw = null;
 const UPCOMING_EMPTY_HTML = () =>
   placeholderHtml("Пока нет ожидаемых тайтлов — введи название выше и нажми «+» 👀", "🕐");
 
-// One bar searches AND adds (same as the category lists). The upcoming list is
-// small and already fully loaded, so the filter runs client-side on the last
-// fetched items instead of hitting the server per keystroke.
-let upcomingQuery = "";
-
 function upcomingNoResultsHtml(q) {
   return placeholderHtml(`Ничего не найдено по «${escapeHtml(q)}»<br>Можно добавить это название кнопкой «+» выше`, "🔍");
 }
 
-function syncUpAddButton() {
-  const value = document.getElementById("up-search-input").value;
-  const btn = document.getElementById("up-add-btn");
-  if (btn) btn.disabled = !value.trim();
-  document.getElementById("up-search-clear").hidden = !value;
-}
-
 function checkUpcomingEmpty(container) {
   if (container.querySelector(".list-row") || container.querySelector(".inline-undo-row")) return;
-  const q = upcomingQuery.trim();
+  const q = searchBar.query().trim();
   container.innerHTML = q && lastUpcomingRaw && lastUpcomingRaw.length ? upcomingNoResultsHtml(q) : UPCOMING_EMPTY_HTML();
 }
 
@@ -47,13 +34,13 @@ function checkUpcomingEmpty(container) {
 // those matching the search. A row keeps its real position number even when
 // the list is filtered, like in the category lists.
 function renderUpcomingRows(container, items) {
-  const q = upcomingQuery.trim().toLowerCase();
+  const q = searchBar.query().trim().toLowerCase();
   const shown = [];
   items.forEach((item, idx) => {
     if (!q || item.title.toLowerCase().includes(q)) shown.push([item, idx]);
   });
   if (!shown.length) {
-    container.innerHTML = q ? upcomingNoResultsHtml(upcomingQuery.trim()) : UPCOMING_EMPTY_HTML();
+    container.innerHTML = q ? upcomingNoResultsHtml(searchBar.query().trim()) : UPCOMING_EMPTY_HTML();
     return;
   }
   container.innerHTML = "";
@@ -107,48 +94,20 @@ export async function loadUpcoming() {
   }
 }
 
-const applyUpcomingSearch = debounce((value) => {
-  upcomingQuery = value;
-  if (lastUpcomingRaw) renderUpcomingRows(document.getElementById("up-list-container"), lastUpcomingRaw);
-}, 150);
-
-document.getElementById("up-search-input").addEventListener("input", (ev) => {
-  syncUpAddButton();
-  applyUpcomingSearch(ev.target.value);
-});
-
-async function handleAddUpcoming() {
-  const input = document.getElementById("up-search-input");
-  const title = input.value.trim();
-  if (!title) return;
-  const doAdd = async (finalTitle) => {
-    try {
-      await apiPost("/api/upcoming/add", {title: finalTitle});
-      // The typed text was an add, not a search any more: show the whole list.
-      input.value = "";
-      upcomingQuery = "";
-      syncUpAddButton();
-      loadUpcoming();
-    } catch (e) { showToast(e.message, "error"); }
-  };
-  openAddSearchModal("/api/upcoming/search-suggest", title, {
-    onPick: doAdd,
-    onFallback: () => doAdd(title),
-  });
-}
-
-document.getElementById("up-add-btn").onclick = handleAddUpcoming;
-document.getElementById("up-search-clear").onclick = () => {
-  const input = document.getElementById("up-search-input");
-  input.value = "";
-  input.dispatchEvent(new Event("input"));
-  input.focus();
-};
-document.getElementById("up-search-input").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter" && !ev.isComposing) {
-    ev.preventDefault();
-    handleAddUpcoming();
-  }
+// One bar searches AND adds (same as the category lists). The upcoming list is
+// small and already fully loaded, so the filter runs client-side on the last
+// fetched items instead of hitting the server per keystroke.
+const searchBar = createSearchAddBar({
+  inputId: "up-search-input",
+  addButtonId: "up-add-btn",
+  clearButtonId: "up-search-clear",
+  debounceMs: 150,
+  onSearch: () => {
+    if (lastUpcomingRaw) renderUpcomingRows(document.getElementById("up-list-container"), lastUpcomingRaw);
+  },
+  suggestEndpoint: () => "/api/upcoming/search-suggest",
+  add: (title) => apiPost("/api/upcoming/add", {title}),
+  onAdded: () => loadUpcoming(),
 });
 
 const RU_MONTHS_NOM = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];

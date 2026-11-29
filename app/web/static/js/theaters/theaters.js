@@ -1,14 +1,13 @@
 import { api, apiPost } from "../core/api.js";
 import { createFilterStore } from "../core/filter-store.js";
 import { skeletonShowcaseHtml } from "../core/skeleton.js";
-import { TAB_REVISIT_STALE_MS } from "../core/constants.js";
 import { fadeIn, fadeOut } from "../core/transitions.js";
 import { ensureFilterPanel, placeholderHtml } from "../core/utils.js";
-import { beginLoad, showLoadError, showSkeleton } from "../core/view-load.js";
+import { beginLoad, createRevisitTracker, showLoadError, showSkeleton } from "../core/view-load.js";
 import { VIEW_LOADERS, showSection } from "../core/views.js";
 import { paginationRow } from "../list/list-items.js";
 import { groupByDay } from "../showcase/date-filters.js";
-import { ADDED_OPTIONS, DIGITAL_OPTIONS, SERIES_STATUS_OPTIONS, segmentedGroup, setFilterPanelCount, togglesGroup } from "../showcase/filters.js";
+import { ADDED_OPTIONS, DIGITAL_OPTIONS, SERIES_STATUS_OPTIONS, isGroupedByDay, renderCatalogFilters } from "../showcase/filters.js";
 import { showcaseDayGroup, showcaseGroup, showcaseRow } from "../showcase/row.js";
 
 // Both tabs paginate server-side, so unlike the studio showcase their
@@ -20,10 +19,23 @@ import { showcaseDayGroup, showcaseGroup, showcaseRow } from "../showcase/row.js
 // (global series releases) tabs — both are TMDb discovery data with their
 // own pagination and skip-list, rendered via showcaseGroup/showcaseRow.
 
-let theatersLoaded = false;
-let theatersLoadedAt = 0;
-let theatersNowPlayingPage = 1;
-let theatersUpcomingPage = 1;
+// The two columns of the "Афиша" tab. `key` doubles as loadTheaters()'s
+// trigger when only that column has to be redrawn.
+const THEATERS_COLUMNS = [
+  {
+    key: "now", className: "theaters-col-now", title: "🎬 Сейчас в прокате / вышло",
+    itemsField: "now_playing", pageField: "now_playing_page", totalPagesField: "now_playing_total_pages",
+    addMode: "now-playing", skipScope: "theaters_now_playing",
+  },
+  {
+    key: "upcoming", className: "theaters-col-upcoming", title: "⏳ Скоро в кино",
+    itemsField: "upcoming", pageField: "upcoming_page", totalPagesField: "upcoming_total_pages",
+    addMode: "upcoming", skipScope: "theaters_upcoming",
+  },
+];
+
+const theatersVisit = createRevisitTracker();
+const theatersPages = {now: 1, upcoming: 1};
 const theatersFilters = createFilterStore("filmroulette_theaters_filters", {
   added: "all",
   digital: "all",
@@ -51,9 +63,12 @@ async function setHideLocalOnly(next) {
     renderTheatersFilters();
     return;
   }
-  theatersNowPlayingPage = 1;
-  theatersUpcomingPage = 1;
+  resetTheatersPages();
   loadTheaters();
+}
+
+function resetTheatersPages() {
+  for (const key of Object.keys(theatersPages)) theatersPages[key] = 1;
 }
 
 async function ensureTheatersSettingsLoaded() {
@@ -71,62 +86,70 @@ function renderTheatersFilters() {
   const panel = ensureFilterPanel("theaters-filters", "theaters-section", "theaters-container",
     { collapseOnDesktop: true });
 
-  const reload = () => {
-    theatersNowPlayingPage = 1;
-    theatersUpcomingPage = 1;
-    renderTheatersFilters();
-    loadTheaters();
-  };
-  const setAndReload = (key) => (value) => {
-    theatersFilters.set(key, value);
-    reload();
-  };
-
-  segmentedGroup(panel, "theaters-added", "Показывать", ADDED_OPTIONS,
-    theatersFilters.get("added"), setAndReload("added"));
-  segmentedGroup(panel, "theaters-digital", "Доступность", DIGITAL_OPTIONS,
-    theatersFilters.get("digital"), setAndReload("digital"));
-  togglesGroup(panel, "theaters-extras", "Дополнительно", [
-    {
-      key: "group-day",
-      label: "По дням",
-      active: theatersFilters.get("group") === "day",
-      // Grouping changes the order the server sorts in (see
-      // theatersQuery), so it refetches from page 1 like any other
-      // filter rather than just re-rendering what's on screen.
-      onToggle: (next) => {
-        theatersFilters.set("group", next ? "day" : "none");
-        reload();
-      },
-    },
-    {
+  renderCatalogFilters(panel, {
+    prefix: "theaters",
+    store: theatersFilters,
+    segments: [["added", "Показывать", ADDED_OPTIONS], ["digital", "Доступность", DIGITAL_OPTIONS]],
+    extraToggles: [{
       key: "global-only",
       label: "Только мировой прокат",
       active: !!theatersHideLocalOnly,
       disabled: theatersHideLocalOnly === null,
       onToggle: setHideLocalOnly,
+    }],
+    extraCount: theatersHideLocalOnly ? 1 : 0,
+    // Grouping changes the order the server sorts in (see theatersQuery), so
+    // it refetches from page 1 like any other filter rather than just
+    // re-rendering what's on screen.
+    onChange: () => {
+      resetTheatersPages();
+      renderTheatersFilters();
+      loadTheaters();
     },
-  ]);
-  setFilterPanelCount(panel, theatersFilters.activeCount() + (theatersHideLocalOnly ? 1 : 0));
+  });
   if (theatersHideLocalOnly === null) ensureTheatersSettingsLoaded();
 }
 
 function theatersQuery() {
   return [
-    `now_playing_page=${theatersNowPlayingPage}`,
-    `upcoming_page=${theatersUpcomingPage}`,
+    `now_playing_page=${theatersPages.now}`,
+    `upcoming_page=${theatersPages.upcoming}`,
     `added=${theatersFilters.get("added")}`,
     `hide_local_only=${theatersHideLocalOnly ? 1 : 0}`,
     `digital=${theatersFilters.get("digital")}`,
-    `order=${theatersFilters.get("group") === "day" ? "date" : "default"}`,
+    `order=${isGroupedByDay(theatersFilters) ? "date" : "default"}`,
   ].join("&");
 }
 
-function theatersColumnGroup(title, items, addMode, skipScope, onSkipSettled) {
-  if (theatersFilters.get("group") === "day") {
-    return showcaseDayGroup(title, groupByDay(items), "movies", false, addMode, skipScope, onSkipSettled);
+function renderTheatersColumn(col, column, data) {
+  const items = data[column.itemsField];
+  const reload = () => loadTheaters(column.key);
+  col.innerHTML = "";
+  col.appendChild(isGroupedByDay(theatersFilters)
+    ? showcaseDayGroup(column.title, groupByDay(items), "movies", false, column.addMode, column.skipScope, reload)
+    : showcaseGroup(column.title, items, "movies", false, column.addMode, column.skipScope, reload));
+  if (data[column.totalPagesField] > 1) {
+    col.appendChild(paginationRow(data[column.pageField], data[column.totalPagesField], (p) => {
+      theatersPages[column.key] = p;
+      reload();
+    }));
   }
-  return showcaseGroup(title, items, "movies", false, addMode, skipScope, onSkipSettled);
+}
+
+// The column elements in THEATERS_COLUMNS order, or null unless all are on screen.
+function findTheatersColumns(container) {
+  const cols = THEATERS_COLUMNS.map((c) => container.querySelector(`.${c.className}`));
+  return cols.every(Boolean) ? cols : null;
+}
+
+function createTheatersColumns(container) {
+  container.innerHTML = "";
+  return THEATERS_COLUMNS.map((column) => {
+    const col = document.createElement("div");
+    col.className = `theaters-col ${column.className}`;
+    container.appendChild(col);
+    return col;
+  });
 }
 
 // `fromNav` is only true when showSection() calls this on a plain tab
@@ -134,34 +157,29 @@ function theatersColumnGroup(title, items, addMode, skipScope, onSkipSettled) {
 // always pass their own args instead, so they always fetch.
 export async function loadTheaters(trigger, fromNav) {
   const container = document.getElementById("theaters-container");
-  const isStaleRevisit = fromNav && theatersLoaded && Date.now() - theatersLoadedAt >= TAB_REVISIT_STALE_MS;
-  if (fromNav && theatersLoaded && !isStaleRevisit) {
-    return;
-  }
+  if (fromNav && theatersVisit.isRecent()) return;
+  // Past that check, a revisit of an already loaded tab means its data is stale.
+  const isFreshView = fromNav || !theatersVisit.hasLoaded();
   renderTheatersFilters();
 
   if (theatersHideLocalOnly === null) await ensureTheatersSettingsLoaded();
 
-  const isFreshView = !theatersLoaded || isStaleRevisit;
   if (isFreshView) {
-    showSkeleton(container, `
-      <div class="theaters-col theaters-col-now">${skeletonShowcaseHtml()}</div>
-      <div class="theaters-col theaters-col-upcoming">${skeletonShowcaseHtml()}</div>`);
+    showSkeleton(container, THEATERS_COLUMNS
+      .map((c) => `<div class="theaters-col ${c.className}">${skeletonShowcaseHtml()}</div>`)
+      .join(""));
   }
 
   const dataPromise = api(`/api/theaters?${theatersQuery()}`);
 
-  const singleColumnGuess = (trigger === "now" || trigger === "upcoming")
-    && container.querySelector(".theaters-col-now") && container.querySelector(".theaters-col-upcoming");
+  const singleColumnGuess = THEATERS_COLUMNS.some((c) => c.key === trigger) && !!findTheatersColumns(container);
   const containerFadeOutPromise = (singleColumnGuess || isFreshView) ? Promise.resolve() : fadeOut(container);
 
   try {
     const [data] = await Promise.all([dataPromise, containerFadeOutPromise]);
-    theatersLoaded = true;
-    theatersLoadedAt = Date.now();
+    theatersVisit.markLoaded();
 
-    if (!data.now_playing.length && !data.upcoming.length
-        && data.now_playing_total_pages <= 1 && data.upcoming_total_pages <= 1) {
+    if (THEATERS_COLUMNS.every((c) => !data[c.itemsField].length && data[c.totalPagesField] <= 1)) {
       if (singleColumnGuess) await fadeOut(container);
       const filtered = theatersFilters.activeCount() > 0;
       container.innerHTML = placeholderHtml(
@@ -172,58 +190,22 @@ export async function loadTheaters(trigger, fromNav) {
       return;
     }
 
-    let colNow = container.querySelector(".theaters-col-now");
-    let colUpcoming = container.querySelector(".theaters-col-upcoming");
-    const singleColumn = singleColumnGuess && colNow && colUpcoming;
-    if (!singleColumn) {
-      container.innerHTML = "";
-      colNow = document.createElement("div");
-      colNow.className = "theaters-col theaters-col-now";
-      colUpcoming = document.createElement("div");
-      colUpcoming.className = "theaters-col theaters-col-upcoming";
-      container.appendChild(colNow);
-      container.appendChild(colUpcoming);
-    }
+    const existing = singleColumnGuess ? findTheatersColumns(container) : null;
+    const cols = existing || createTheatersColumns(container);
 
-    if (!singleColumn || trigger === "now") {
-      if (singleColumn) await fadeOut(colNow);
-      colNow.innerHTML = "";
-      colNow.appendChild(theatersColumnGroup(
-        "🎬 Сейчас в прокате / вышло", data.now_playing, "now-playing",
-        "theaters_now_playing", () => loadTheaters("now"),
-      ));
-      if (data.now_playing_total_pages > 1) {
-        colNow.appendChild(paginationRow(data.now_playing_page, data.now_playing_total_pages, (p) => {
-          theatersNowPlayingPage = p;
-          loadTheaters("now");
-        }));
-      }
-      if (singleColumn) fadeIn(colNow);
+    for (const [i, column] of THEATERS_COLUMNS.entries()) {
+      if (existing && trigger !== column.key) continue;
+      if (existing) await fadeOut(cols[i]);
+      renderTheatersColumn(cols[i], column, data);
+      if (existing) fadeIn(cols[i]);
     }
-
-    if (!singleColumn || trigger === "upcoming") {
-      if (singleColumn) await fadeOut(colUpcoming);
-      colUpcoming.innerHTML = "";
-      colUpcoming.appendChild(theatersColumnGroup(
-        "⏳ Скоро в кино", data.upcoming, "upcoming",
-        "theaters_upcoming", () => loadTheaters("upcoming"),
-      ));
-      if (data.upcoming_total_pages > 1) {
-        colUpcoming.appendChild(paginationRow(data.upcoming_page, data.upcoming_total_pages, (p) => {
-          theatersUpcomingPage = p;
-          loadTheaters("upcoming");
-        }));
-      }
-      if (singleColumn) fadeIn(colUpcoming);
-    }
-    if (!singleColumn) fadeIn(container);
+    if (!existing) fadeIn(container);
   } catch (e) {
     showLoadError(container, e);
   }
 }
 
-let seriesReleasesLoaded = false;
-let seriesReleasesLoadedAt = 0;
+const seriesReleasesVisit = createRevisitTracker();
 let seriesReleasesPage = 1;
 const seriesReleasesFilters = createFilterStore("filmroulette_series_releases_filters", {
   added: "all",
@@ -240,30 +222,16 @@ const seriesReleasesFilters = createFilterStore("filmroulette_series_releases_fi
 function renderSeriesReleasesFilters() {
   const panel = ensureFilterPanel("series-releases-filters", "series-releases-section", "series-releases-container",
     { collapseOnDesktop: true });
-  const reload = () => {
-    seriesReleasesPage = 1;
-    renderSeriesReleasesFilters();
-    loadSeriesReleases();
-  };
-  const setAndReload = (key) => (value) => {
-    seriesReleasesFilters.set(key, value);
-    reload();
-  };
-
-  segmentedGroup(panel, "series-added", "Показывать", ADDED_OPTIONS,
-    seriesReleasesFilters.get("added"), setAndReload("added"));
-  segmentedGroup(panel, "series-status", "Что именно", SERIES_STATUS_OPTIONS,
-    seriesReleasesFilters.get("status"), setAndReload("status"));
-  togglesGroup(panel, "series-extras", "Дополнительно", [{
-    key: "group-day",
-    label: "По дням",
-    active: seriesReleasesFilters.get("group") === "day",
-    onToggle: (next) => {
-      seriesReleasesFilters.set("group", next ? "day" : "none");
-      reload();
+  renderCatalogFilters(panel, {
+    prefix: "series",
+    store: seriesReleasesFilters,
+    segments: [["added", "Показывать", ADDED_OPTIONS], ["status", "Что именно", SERIES_STATUS_OPTIONS]],
+    onChange: () => {
+      seriesReleasesPage = 1;
+      renderSeriesReleasesFilters();
+      loadSeriesReleases();
     },
-  }]);
-  setFilterPanelCount(panel, seriesReleasesFilters.activeCount());
+  });
 }
 
 function seriesReleasesQuery() {
@@ -271,26 +239,22 @@ function seriesReleasesQuery() {
     `page=${seriesReleasesPage}`,
     `added=${seriesReleasesFilters.get("added")}`,
     `status=${seriesReleasesFilters.get("status")}`,
-    `order=${seriesReleasesFilters.get("group") === "day" ? "date" : "default"}`,
+    `order=${isGroupedByDay(seriesReleasesFilters) ? "date" : "default"}`,
   ].join("&");
 }
 
 export async function loadSeriesReleases(fromNav) {
   const container = document.getElementById("series-releases-container");
-  const isStaleRevisit = fromNav && seriesReleasesLoaded && Date.now() - seriesReleasesLoadedAt >= TAB_REVISIT_STALE_MS;
-  if (fromNav && seriesReleasesLoaded && !isStaleRevisit) {
-    return;
-  }
+  if (fromNav && seriesReleasesVisit.isRecent()) return;
   renderSeriesReleasesFilters();
 
-  const isFreshView = !seriesReleasesLoaded || isStaleRevisit;
+  const isFreshView = fromNav || !seriesReleasesVisit.hasLoaded();
   const fadeOutPromise = beginLoad(container, {fresh: isFreshView, skeleton: skeletonShowcaseHtml()});
   const dataPromise = api(`/api/series-releases?${seriesReleasesQuery()}`);
 
   try {
     const [data] = await Promise.all([dataPromise, fadeOutPromise]);
-    seriesReleasesLoaded = true;
-    seriesReleasesLoadedAt = Date.now();
+    seriesReleasesVisit.markLoaded();
     container.innerHTML = "";
     const releases = data.releases || [];
 
@@ -307,7 +271,7 @@ export async function loadSeriesReleases(fromNav) {
     }
 
     const seriesTitle = "📺 Премьеры и новые сезоны";
-    container.appendChild(seriesReleasesFilters.get("group") === "day"
+    container.appendChild(isGroupedByDay(seriesReleasesFilters)
       ? showcaseDayGroup(seriesTitle, groupByDay(releases), "series", false, null,
         "series_releases", loadSeriesReleases)
       : showcaseGroup(seriesTitle, releases, "series", false, null,

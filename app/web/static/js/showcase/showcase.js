@@ -2,15 +2,14 @@ import { openAddSearchModal } from "../core/add-search.js";
 import { api, apiPost } from "../core/api.js";
 import { skeletonShowcaseHtml } from "../core/skeleton.js";
 import { uiState } from "../core/state.js";
-import { TAB_REVISIT_STALE_MS } from "../core/constants.js";
 import { showToast } from "../core/toast.js";
 import { fadeIn, fadeOut } from "../core/transitions.js";
 import { placeholderHtml } from "../core/utils.js";
-import { beginLoad, showLoadError, showSkeleton } from "../core/view-load.js";
+import { beginLoad, createRevisitTracker, showLoadError, showSkeleton } from "../core/view-load.js";
 import { VIEW_LOADERS, showSection } from "../core/views.js";
 import { createFilterStore } from "../core/filter-store.js";
 import { groupByDay } from "./date-filters.js";
-import { ADDED_OPTIONS, TYPE_OPTIONS, segmentedGroup, setFilterPanelCount, togglesGroup } from "./filters.js";
+import { ADDED_OPTIONS, TYPE_OPTIONS, isGroupedByDay, renderCatalogFilters } from "./filters.js";
 import { showcaseDayGroup, showcaseGroup } from "./row.js";
 
 // Studio showcase (Marvel/DC catalog browsing) and the user's own
@@ -34,7 +33,7 @@ const showcaseFilters = createFilterStore("filmroulette_showcase_filters", {
 
 let currentShowcaseStudio = null;
 let lastShowcaseData = null;
-let lastShowcaseLoadedAt = 0;
+const showcaseVisit = createRevisitTracker();
 let showcaseContainerPainted = false;
 let skeletonJustInserted = false;
 
@@ -56,7 +55,7 @@ export async function loadShowcase(fromNav) {
   const cat = uiState.currentCat;
   const container = document.getElementById("showcase-container");
   const isFreshView = currentShowcaseStudio !== cat;
-  if (fromNav && !isFreshView && lastShowcaseData && Date.now() - lastShowcaseLoadedAt < TAB_REVISIT_STALE_MS) {
+  if (fromNav && !isFreshView && lastShowcaseData && showcaseVisit.isRecent()) {
     return;
   }
   currentShowcaseStudio = cat;
@@ -67,7 +66,7 @@ export async function loadShowcase(fromNav) {
   try {
     const [data] = await Promise.all([dataPromise, fadeOutPromise]);
     lastShowcaseData = data;
-    lastShowcaseLoadedAt = Date.now();
+    showcaseVisit.markLoaded();
     showcaseContainerPainted = true;
     renderShowcaseFilters();
     renderShowcaseContent(true);
@@ -114,7 +113,7 @@ function commonMatches(item) {
 }
 
 function appendGroup(container, title, items, isNewSeasons) {
-  if (showcaseFilters.get("group") === "day") {
+  if (isGroupedByDay(showcaseFilters)) {
     container.appendChild(showcaseDayGroup(title, groupByDay(items), uiState.currentCat, isNewSeasons));
     return;
   }
@@ -172,44 +171,27 @@ export function renderShowcaseFilters() {
     panel.classList.add("fade-in");
   }
 
-  const rerender = () => {
-    renderShowcaseFilters();
-    renderShowcaseContent();
-  };
-  const setAndRerender = (key) => (value) => {
-    showcaseFilters.set(key, value);
-    rerender();
-  };
-
-  segmentedGroup(panel, "showcase-type", "Тип", TYPE_OPTIONS, showcaseFilters.get("type"), setAndRerender("type"));
-  segmentedGroup(panel, "showcase-added", "Показывать", ADDED_OPTIONS,
-    showcaseFilters.get("added"), setAndRerender("added"));
-  togglesGroup(panel, "showcase-extras", "Дополнительно", [{
-    key: "group-day",
-    label: "По дням",
-    active: showcaseFilters.get("group") === "day",
-    onToggle: (next) => {
-      showcaseFilters.set("group", next ? "day" : "none");
-      rerender();
+  renderCatalogFilters(panel, {
+    prefix: "showcase",
+    store: showcaseFilters,
+    segments: [["type", "Тип", TYPE_OPTIONS], ["added", "Показывать", ADDED_OPTIONS]],
+    onChange: () => {
+      renderShowcaseFilters();
+      renderShowcaseContent();
     },
-  }]);
-  setFilterPanelCount(panel, showcaseFilters.activeCount());
+  });
 }
 
-let trackedSeriesLoaded = false;
-let trackedSeriesLoadedAt = 0;
+const trackedSeriesVisit = createRevisitTracker();
 
 export async function loadTrackedSeries(fromNav) {
   const container = document.getElementById("tracked-series-container");
-  if (fromNav && trackedSeriesLoaded && Date.now() - trackedSeriesLoadedAt < TAB_REVISIT_STALE_MS) {
-    return;
-  }
-  const fadeOutPromise = beginLoad(container, {fresh: !trackedSeriesLoaded, skeleton: skeletonShowcaseHtml()});
+  if (fromNav && trackedSeriesVisit.isRecent()) return;
+  const fadeOutPromise = beginLoad(container, {fresh: !trackedSeriesVisit.hasLoaded(), skeleton: skeletonShowcaseHtml()});
   const dataPromise = api(`/api/tracked-series`);
   try {
     const [data] = await Promise.all([dataPromise, fadeOutPromise]);
-    trackedSeriesLoaded = true;
-    trackedSeriesLoadedAt = Date.now();
+    trackedSeriesVisit.markLoaded();
     container.innerHTML = "";
     const items = data.items || [];
     if (!items.length) {

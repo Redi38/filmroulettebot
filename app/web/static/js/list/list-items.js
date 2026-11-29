@@ -1,9 +1,9 @@
 import { renderCard } from "../card/card-render.js";
-import { openAddSearchModal } from "../core/add-search.js";
 import { api, apiPost } from "../core/api.js";
 import { positionCatChipThumb, renderCatChips } from "../core/cat-select.js";
 import { LIST_CATS } from "../core/constants.js";
 import { skeletonCardHtml, skeletonListHtml } from "../core/skeleton.js";
+import { createSearchAddBar } from "../core/search-add-bar.js";
 import { listCats, uiState } from "../core/state.js";
 import { showToast } from "../core/toast.js";
 import { fadeIn, fadeOut, setNavDirection } from "../core/transitions.js";
@@ -22,7 +22,6 @@ import { renderSpinCatChips } from "../spin/settings/spin-category.js";
 
 let currentListPage = 1;
 let currentListCat = null;
-let currentListQuery = "";
 
 export function renderListCatChips() {
   // Labels only. The counts used to ride along here, but they come from
@@ -64,14 +63,11 @@ export async function loadList(page) {
 
   const featured = document.getElementById("list-featured");
   const container = document.getElementById("list-container");
-  const searchInput = document.getElementById("search-input");
 
   const isFreshView = currentListCat !== uiState.currentCat;
   currentListCat = uiState.currentCat;
   if (isFreshView) {
-    currentListQuery = "";
-    searchInput.value = "";
-    syncAddButton();
+    searchBar.reset();
     showSkeleton(container, skeletonListHtml());
     showSkeleton(featured, "");
     const countElReset = document.getElementById("list-count");
@@ -82,7 +78,7 @@ export async function loadList(page) {
   const featuredPromise = (isFeaturedCat && isFreshView)
     ? api(`/api/${uiState.currentCat}/featured`).catch(() => null)
     : Promise.resolve(null);
-  const q = currentListQuery.trim();
+  const q = searchBar.query().trim();
   const itemsPromise = api(`/api/${uiState.currentCat}/items?page=${currentListPage}&q=${encodeURIComponent(q)}`);
 
   if (isFeaturedCat && isFreshView) {
@@ -186,7 +182,7 @@ function checkListEmpty(container) {
     loadList(currentListPage - 1);
     return;
   }
-  const q = currentListQuery.trim();
+  const q = searchBar.query().trim();
   container.innerHTML = q
     ? noResultsHtml(q)
     : placeholderHtml("Пока здесь пусто — введи название выше и нажми «+» 🍿", "📭");
@@ -212,25 +208,6 @@ async function moveListItem(cat, id, direction, page, idx, totalPages, itemsOnPa
     if (uiState.currentCat === cat) loadList(targetPage);
   } catch (e) { showToast(e.message, "fail"); }
 }
-
-// The one bar: its text filters the list (debounced) and is also what the
-// "+" button / Enter adds, so the "+" only enables once there is text.
-function syncAddButton() {
-  const value = document.getElementById("search-input").value;
-  const btn = document.getElementById("add-btn");
-  if (btn) btn.disabled = !value.trim();
-  document.getElementById("search-clear").hidden = !value;
-}
-
-const applySearch = debounce((value) => {
-  currentListQuery = value;
-  loadList();
-}, 300);
-
-document.getElementById("search-input").addEventListener("input", (ev) => {
-  syncAddButton();
-  applySearch(ev.target.value);
-});
 
 function chevronSvg(dir) {
   const NS = "http://www.w3.org/2000/svg";
@@ -282,44 +259,16 @@ export function paginationRow(page, totalPages, onNav) {
   return row;
 }
 
-async function handleAddTitle() {
-  const input = document.getElementById("search-input");
-  const title = input.value.trim();
-  if (!title) return;
-  const doAdd = async (finalTitle, suggestion) => {
-    try {
-      await apiPost(`/api/${uiState.currentCat}/add`, {
-        title: finalTitle,
-        ...(suggestion ? {tmdb_id: suggestion.tmdb_id, is_series: suggestion.is_series} : {}),
-      });
-      // The typed text was an add, not a search any more: clear the filter so
-      // the list shows everything again instead of a stale filtered view.
-      input.value = "";
-      currentListQuery = "";
-      syncAddButton();
-      loadList(currentListPage);
-    } catch (e) { showToast(e.message, "error"); }
-  };
-  openAddSearchModal(`/api/${uiState.currentCat}/search-suggest`, title, {
-    onPick: doAdd,
-    onFallback: () => doAdd(title),
-  });
-}
-
-document.getElementById("add-btn").onclick = handleAddTitle;
-
-// "×" empties the bar, which also drops the search filter (goes through the
-// normal input handler so the list reloads unfiltered).
-document.getElementById("search-clear").onclick = () => {
-  const input = document.getElementById("search-input");
-  input.value = "";
-  input.dispatchEvent(new Event("input"));
-  input.focus();
-};
-
-document.getElementById("search-input").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter" && !ev.isComposing) {
-    ev.preventDefault();
-    handleAddTitle();
-  }
+const searchBar = createSearchAddBar({
+  inputId: "search-input",
+  addButtonId: "add-btn",
+  clearButtonId: "search-clear",
+  debounceMs: 300,
+  onSearch: () => loadList(),
+  suggestEndpoint: () => `/api/${uiState.currentCat}/search-suggest`,
+  add: (title, suggestion) => apiPost(`/api/${uiState.currentCat}/add`, {
+    title,
+    ...(suggestion ? {tmdb_id: suggestion.tmdb_id, is_series: suggestion.is_series} : {}),
+  }),
+  onAdded: () => loadList(currentListPage),
 });

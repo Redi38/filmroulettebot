@@ -25,7 +25,14 @@ from app.keyboards import (
     spin_kb,
 )
 from app.states import AddItemStates
-from app.utils import esc, render_paginated_list, safe_edit_caption, safe_edit_text
+from app.utils import (
+    esc,
+    has_media,
+    render_paginated_list,
+    safe_edit_any,
+    safe_edit_caption,
+    safe_edit_text,
+)
 
 from .common import logger, router
 
@@ -105,16 +112,13 @@ async def back_main(call: CallbackQuery, callback_data: BackMainCB) -> None:
             await call.message.delete()
         except TelegramBadRequest as e:
             logger.warning("back_main: failed to delete message: %s", e)
-            if call.message.photo or call.message.document or call.message.video or call.message.animation:
-                await safe_edit_caption(call.message, caption="Возврат в меню...", reply_markup=None)
-            else:
-                await safe_edit_text(call.message, "Возврат в меню...", reply_markup=None)
+            await safe_edit_any(call.message, "Возврат в меню...")
         await call.message.answer("🎉 Выберите действие:", reply_markup=main_kb())
     elif target.startswith("sp__"):
         code = target[4:]
         cat = CODE_TO_CAT.get(code, "movies")
         ru = CAT_RU.get(cat, cat)
-        if call.message.photo or call.message.document or call.message.video or call.message.animation:
+        if has_media(call.message):
             try:
                 await call.message.delete()
                 await call.message.answer(f"🎲 Категория: <b>{ru}</b>", reply_markup=spin_kb(cat))

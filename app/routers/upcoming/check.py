@@ -107,12 +107,12 @@ async def up_check(call: CallbackQuery) -> None:
 async def up_check_pick(call: CallbackQuery, callback_data: UpcomingCheckMoveCB) -> None:
     if not isinstance(call.message, Message):
         return
-    await call.answer()
     cache = _check_cache.get(call.message.chat.id, [])
     idx = callback_data.title_idx
-    if not cache or not (0 <= idx < len(cache)):
+    if not (0 <= idx < len(cache)):
         await call.answer("Список устарел, нажмите 'Проверить' снова.", show_alert=True)
         return
+    await call.answer()
     entry = cache[idx]
     title = str(entry["title"])
     await safe_edit_text(call.message,
@@ -125,12 +125,12 @@ async def up_check_pick(call: CallbackQuery, callback_data: UpcomingCheckMoveCB)
 async def up_check_move_to(call: CallbackQuery, callback_data: UpcomingCheckMoveToCB) -> None:
     if not isinstance(call.message, Message):
         return
-    await call.answer()
     cache = _check_cache.get(call.message.chat.id, [])
     idx = callback_data.title_idx
-    if not cache or not (0 <= idx < len(cache)):
+    if not (0 <= idx < len(cache)):
         await call.answer("Список устарел, обновите.", show_alert=True)
         return
+    await call.answer()
 
     entry = cache[idx]
     title = str(entry["title"])

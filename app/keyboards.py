@@ -151,8 +151,16 @@ def upcoming_menu_kb(page_row: list[InlineKeyboardButton] | None = None) -> Inli
     rows.append(_back_row(BackMainCB(target="main").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def upcoming_list_kb(items: list[str]) -> InlineKeyboardMarkup:
-    rows = [[styled_btn(f"📂 {title[:60]}", UpcomingSelectCB(idx=i).pack(), "primary")] for i, title in enumerate(items)]
+def upcoming_list_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
+    page_items, page, total_pages = paginate(items, page, page_size=DELETE_PAGE_SIZE)
+    start = (page - 1) * DELETE_PAGE_SIZE
+    rows = [
+        [styled_btn(f"📂 {title[:60]}", UpcomingSelectCB(idx=start + i).pack(), "primary")]
+        for i, title in enumerate(page_items)
+    ]
+    row = pagination_row("upmove", page, total_pages)
+    if row:
+        rows.append(row)
     rows.append(_back_row(BackMainCB(target="up").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -169,12 +177,12 @@ def upcoming_delete_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
     rows.append(_back_row(BackMainCB(target="up").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def upcoming_targets_kb() -> InlineKeyboardMarkup:
+def upcoming_targets_kb(back_page: int = 1) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [styled_btn("🎬 Фильмы", UpcomingMoveTargetCB(code="m").pack(), "primary"),
          styled_btn("🎥 Мульты", UpcomingMoveTargetCB(code="c").pack(), "success"),
          styled_btn("📺 Сериалы", UpcomingMoveTargetCB(code="s").pack(), "primary")],
-        _back_row(BackMainCB(target="upsel").pack())
+        _back_row(PageCB(scope="upmove", page=back_page).pack())
     ])
 
 def released_check_kb(released_items: list[dict]) -> InlineKeyboardMarkup:

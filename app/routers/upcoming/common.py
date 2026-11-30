@@ -8,6 +8,11 @@ from datetime import datetime
 from typing import Any
 
 from aiogram import Router
+from aiogram.types import InlineKeyboardMarkup
+
+from app.db.database import get_upcoming_movies
+from app.keyboards import DELETE_PAGE_SIZE, pagination_row, upcoming_menu_kb
+from app.utils import render_paginated_list
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -17,6 +22,15 @@ _check_cache: dict[int, list[dict[str, Any]]] = {}
 
 _last_check_at: dict[int, float] = {}
 CHECK_COOLDOWN = 60  # seconds
+
+
+async def _render_menu(page: int = 1) -> tuple[str, InlineKeyboardMarkup]:
+    """One page of the upcoming list with the menu under it. An out-of-range
+    page is clamped, so a very large number means "the last page"."""
+    items = await get_upcoming_movies()
+    body, page, total_pages = render_paginated_list(items, page, page_size=DELETE_PAGE_SIZE)
+    row = pagination_row("up", page, total_pages)
+    return f"<b>🎬 Ожидаемые фильмы:</b>\n\n{body}", upcoming_menu_kb(row)
 
 
 def _fmt_date(date_str: str) -> str:

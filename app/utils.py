@@ -45,6 +45,19 @@ async def safe_edit_caption(message: Message, caption: str, reply_markup=None) -
             raise
 
 
+def has_media(message: Message) -> bool:
+    """True if the message's editable text is a caption rather than its body."""
+    return bool(message.photo or message.document or message.video or message.animation)
+
+
+async def safe_edit_any(message: Message, text: str, reply_markup=None) -> None:
+    """Edit a card in place, whether it's a plain text message or has media."""
+    if has_media(message):
+        await safe_edit_caption(message, caption=text, reply_markup=reply_markup)
+    else:
+        await safe_edit_text(message, text, reply_markup=reply_markup)
+
+
 def build_watch_link(title: str) -> str | None:
     """Build the "смотреть" link for a title using WATCH_LINK_TEMPLATE from
     config/.env, e.g. WATCH_LINK_TEMPLATE=https://kinogo.my/index.php?do=search&subaction=search&story={query}

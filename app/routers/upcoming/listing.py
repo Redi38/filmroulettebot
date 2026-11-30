@@ -1,6 +1,8 @@
 """Upcoming list: /upcoming, /add_upcoming, delete flow (paginated), nav back."""
 from __future__ import annotations
 
+import sys
+
 from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
@@ -14,7 +16,6 @@ from app.db.database import (
     item_exists,
 )
 from app.keyboards import (
-    DELETE_PAGE_SIZE,
     BackMainCB,
     CancelAddCB,
     PageCB,
@@ -22,23 +23,20 @@ from app.keyboards import (
     UpcomingDeleteOneCB,
     UpcomingMoveCB,
     cancel_add_kb,
-    pagination_row,
     upcoming_delete_kb,
     upcoming_menu_kb,
 )
 from app.states import UpcomingStates
-from app.utils import esc, render_paginated_list, safe_edit_text
+from app.utils import esc, safe_edit_text
 
-from .common import logger, router
+from .common import _render_menu, logger, router
 
 
 @router.message(Command("upcoming"))
 async def upcoming_cmd(msg: Message, state: FSMContext) -> None:
     await state.clear()
-    items = await get_upcoming_movies()
-    text, page, total_pages = render_paginated_list(items, 1, page_size=DELETE_PAGE_SIZE)
-    row = pagination_row("up", page, total_pages)
-    await msg.answer(f"<b>🎬 Ожидаемые фильмы:</b>\n\n{text}", reply_markup=upcoming_menu_kb(row))
+    text, kb = await _render_menu()
+    await msg.answer(text, reply_markup=kb)
 
 
 @router.message(Command("add_upcoming"))
@@ -61,11 +59,11 @@ async def add_upcoming_cmd(msg: Message) -> None:
 async def up_delete_menu(call: CallbackQuery) -> None:
     if not isinstance(call.message, Message):
         return
-    await call.answer()
     items = await get_upcoming_movies()
     if not items:
         await call.answer("❌ Нет ожидаемых фильмов.", show_alert=True)
         return
+    await call.answer()
     await safe_edit_text(call.message, "🗑 Удалить из ожидаемых:", reply_markup=upcoming_delete_kb(items))
 
 
@@ -88,21 +86,19 @@ async def cancel_upcoming_add(call: CallbackQuery, state: FSMContext) -> None:
         return
     await call.answer()
     await state.clear()
-    items = await get_upcoming_movies()
-    text, page, total_pages = render_paginated_list(items, 1, page_size=DELETE_PAGE_SIZE)
-    row = pagination_row("up", page, total_pages)
-    await safe_edit_text(call.message, f"<b>🎬 Ожидаемые фильмы:</b>\n\n{text}", reply_markup=upcoming_menu_kb(row))
+    text, kb = await _render_menu()
+    await safe_edit_text(call.message, text, reply_markup=kb)
 
 
 @router.callback_query(UpcomingDeleteOneCB.filter())
 async def up_delete_one(call: CallbackQuery, callback_data: UpcomingDeleteOneCB) -> None:
     if not isinstance(call.message, Message):
         return
-    await call.answer()
     items = await get_upcoming_movies()
-    if not items or not (0 <= callback_data.idx < len(items)):
+    if not (0 <= callback_data.idx < len(items)):
         await call.answer("Ошибка выбора.", show_alert=True)
         return
+    await call.answer()
     title = items[callback_data.idx]
     await delete_upcoming_movie(title)
 
@@ -137,10 +133,8 @@ async def up_back_to_menu(call: CallbackQuery) -> None:
     if not isinstance(call.message, Message):
         return
     await call.answer()
-    items = await get_upcoming_movies()
-    text, page, total_pages = render_paginated_list(items, 1, page_size=DELETE_PAGE_SIZE)
-    row = pagination_row("up", page, total_pages)
-    await safe_edit_text(call.message, f"<b>🎬 Ожидаемые фильмы:</b>\n\n{text}", reply_markup=upcoming_menu_kb(row))
+    text, kb = await _render_menu()
+    await safe_edit_text(call.message, text, reply_markup=kb)
 
 
 @router.callback_query(PageCB.filter(F.scope == "up"))
@@ -148,10 +142,8 @@ async def up_page(call: CallbackQuery, callback_data: PageCB) -> None:
     if not isinstance(call.message, Message):
         return
     await call.answer()
-    items = await get_upcoming_movies()
-    text, page, total_pages = render_paginated_list(items, callback_data.page, page_size=DELETE_PAGE_SIZE)
-    row = pagination_row("up", page, total_pages)
-    await safe_edit_text(call.message, f"<b>🎬 Ожидаемые фильмы:</b>\n\n{text}", reply_markup=upcoming_menu_kb(row))
+    text, kb = await _render_menu(callback_data.page)
+    await safe_edit_text(call.message, text, reply_markup=kb)
 
 
 @router.message(UpcomingStates.waiting_title, F.text & ~F.text.startswith("/"))
@@ -177,9 +169,6 @@ async def handle_pending_upcoming_add(msg: Message, state: FSMContext) -> None:
         return
 
     await add_upcoming_movie(title)
-    items = await get_upcoming_movies()
-    text = "\n".join(f"{i + 1}. {esc(t)}" for i, t in enumerate(items))
-    await msg.answer(
-        f"✅ <b>{esc(title)}</b> добавлен в ожидаемые.\n\n🎬 Ожидаемые фильмы:\n{text}",
-        reply_markup=upcoming_menu_kb(),
-    )
+    # New titles go to the end of the list, so show its last page.
+    text, kb = await _render_menu(sys.maxsize)
+    await msg.answer(f"✅ <b>{esc(title)}</b> добавлен в ожидаемые.\n\n{text}", reply_markup=kb)

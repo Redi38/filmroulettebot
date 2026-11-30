@@ -14,7 +14,7 @@ from app.keyboards import (
     sequel_kb,
 )
 from app.services.titles import next_sequel_title
-from app.utils import esc, safe_edit_caption, safe_edit_text
+from app.utils import esc, safe_edit_any
 
 from .common import _full_title_cache, _resolve_title, logger, router
 
@@ -33,10 +33,7 @@ async def confirm_cb(call: CallbackQuery, callback_data: ConfirmCB) -> None:
     text_to_send = f"🎬 Добавить продолжение для <b>{esc(item)}</b>?"
 
     try:
-        if call.message.photo or call.message.document or call.message.video or call.message.animation:
-            await safe_edit_caption(call.message, caption=text_to_send, reply_markup=reply_kb)
-        else:
-            await safe_edit_text(call.message, text=text_to_send, reply_markup=reply_kb)
+        await safe_edit_any(call.message, text_to_send, reply_markup=reply_kb)
     except TelegramBadRequest as e:
         logger.warning("confirm_cb: edit failed for %r, falling back to delete+answer: %s", item, e)
         _full_title_cache.pop((chat_id, call.message.message_id), None)
@@ -71,10 +68,7 @@ async def sequel_yes(call: CallbackQuery, callback_data: SequelYesCB) -> None:
     # снять фото через edit, но зато caption редактируется гарантированно
     # в одном и том же сообщении — без риска, что delete() не пройдёт
     # (старое сообщение >48ч, нет прав и т.д.) и уведомление придёт отдельно.
-    if call.message.photo or call.message.document or call.message.video or call.message.animation:
-        await safe_edit_caption(call.message, caption=text_to_send, reply_markup=None)
-    else:
-        await safe_edit_text(call.message, text=text_to_send, reply_markup=None)
+    await safe_edit_any(call.message, text_to_send)
     _full_title_cache.pop((chat_id, call.message.message_id), None)
 
 
@@ -92,8 +86,5 @@ async def sequel_no(call: CallbackQuery, callback_data: SequelNoCB) -> None:
     text_to_send = f"❌ <b>{esc(item)}</b> удалён из «{ru}»."
 
     # Аналогично sequel_yes: редактируем caption на месте, без delete+answer.
-    if call.message.photo or call.message.document or call.message.video or call.message.animation:
-        await safe_edit_caption(call.message, caption=text_to_send, reply_markup=None)
-    else:
-        await safe_edit_text(call.message, text=text_to_send, reply_markup=None)
+    await safe_edit_any(call.message, text_to_send)
     _full_title_cache.pop((chat_id, call.message.message_id), None)

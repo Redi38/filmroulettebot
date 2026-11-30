@@ -58,28 +58,28 @@ async def delete_list_page(call: CallbackQuery, callback_data: PageCB) -> None:
 async def delete_item_cb(call: CallbackQuery, callback_data: DeleteItemCB) -> None:
     if not isinstance(call.message, Message):
         return
-    await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
     items = await get_items(cat)
-    if 0 <= callback_data.idx < len(items):
-        title = items[callback_data.idx]
-        await delete_item(cat, title)
-        items = await get_items(cat)
-        if items:
-            # Остаёмся на той же странице, с которой удаляли — иначе после
-            # удаления с 3-й страницы список из 40+ тайтлов всегда прыгал бы
-            # обратно на первую.
-            await safe_edit_text(
-                call.message,
-                f"🗑 Удалить из «<b>{ru}</b>»:\n<i>({esc(title)} удалён)</i>",
-                reply_markup=delete_list_kb(cat, items, page=callback_data.page),
-            )
-        else:
-            await safe_edit_text(
-                call.message,
-                f"✅ <b>{esc(title)}</b> удалён. Список «{ru}» теперь пуст.",
-                reply_markup=edit_menu_kb(cat),
-            )
-    else:
+    if not (0 <= callback_data.idx < len(items)):
         await call.answer("⚠ Ошибка удаления.", show_alert=True)
+        return
+    await call.answer()
+    title = items[callback_data.idx]
+    await delete_item(cat, title)
+    items = await get_items(cat)
+    if items:
+        # Остаёмся на той же странице, с которой удаляли — иначе после
+        # удаления с 3-й страницы список из 40+ тайтлов всегда прыгал бы
+        # обратно на первую.
+        await safe_edit_text(
+            call.message,
+            f"🗑 Удалить из «<b>{ru}</b>»:\n<i>({esc(title)} удалён)</i>",
+            reply_markup=delete_list_kb(cat, items, page=callback_data.page),
+        )
+    else:
+        await safe_edit_text(
+            call.message,
+            f"✅ <b>{esc(title)}</b> удалён. Список «{ru}» теперь пуст.",
+            reply_markup=edit_menu_kb(cat),
+        )

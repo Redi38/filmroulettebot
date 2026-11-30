@@ -54,8 +54,11 @@ function scheduleAutoWatchOpen(data, result) {
 }
 
 // The "Рандом" wheel's filters ride along only on random spins.
+// The strip draws every title as an equal card, so it never spins weighted —
+// the odds would not match what is on screen.
 function spinBody(isRandom) {
-  return isRandom ? {weighted: isWeightedMode(), ...randomFilterParams()} : {weighted: isWeightedMode()};
+  const weighted = spinMode !== "strip" && isWeightedMode();
+  return isRandom ? {weighted, ...randomFilterParams()} : {weighted};
 }
 
 let dockLocked = false;
@@ -88,6 +91,7 @@ async function doWheelSpin(cat, isRandom) {
   const wheelWrapId = "spin-wheel-wrap";
   const prevResultHtml = result.innerHTML;
   const wrap = document.getElementById(wheelWrapId);
+  const stripMode = spinMode === "strip";
   const prevWrapHtml = wrap.innerHTML;
   const prevWrapDisplay = wrap.style.display;
 
@@ -130,9 +134,19 @@ async function doWheelSpin(cat, isRandom) {
       : pool.indexOf(data.original_title);
     if (winnerIndex === -1) winnerIndex = 0;
 
-    const canvas = wheel.buildWheel(wheelWrapId, pool, weights, posters);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    await wheel.spinWheelTo(canvas, pool.length, winnerIndex, Math.round(spinSpeedSeconds * 1000));
+    const ms = Math.round(spinSpeedSeconds * 1000);
+    let canvas = null;
+    if (stripMode) {
+      // Reuses the idle strip when the pool is unchanged, so the cards on
+      // screen keep sliding instead of being rebuilt.
+      wheel.buildStrip(wheelWrapId, pool, posters, {skipEnter: true});
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await wheel.spinStripTo(wrap, winnerIndex, ms);
+    } else {
+      canvas = wheel.buildWheel(wheelWrapId, pool, weights, posters);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await wheel.spinWheelTo(canvas, pool.length, winnerIndex, ms);
+    }
     if (typeof isConfettiEnabled !== "function" || isConfettiEnabled()) {
       wheel.fireWheelConfetti(wheelWrapId);
     }
@@ -140,13 +154,22 @@ async function doWheelSpin(cat, isRandom) {
     // Landing: pop the wheel, dim losers / glow the winner, hold, then
     // morph the wheel into the result card (View Transitions when available).
     wrap.classList.add("wheel-done");
-    await wheel.highlightWheelWinner(canvas, winnerIndex);
+    if (stripMode) await wheel.highlightStripWinner(wrap);
+    else await wheel.highlightWheelWinner(canvas, winnerIndex);
     await swapWheelForCard(wheel, wrap, result, data);
     scheduleAutoWatchOpen(data, result);
   } catch (e) {
     wrap.classList.remove("wheel-wrap--settling");
-    wrap.innerHTML = prevWrapHtml;
-    wrap.style.display = prevWrapDisplay;
+    const liveStrip = stripMode && wrap._strip && wrap.contains(wrap._strip.track);
+    if (liveStrip) {
+      // The idle strip is still mounted under the skeleton overlay; putting
+      // the old markup back would orphan the nodes the strip points at.
+      const skel = wrap.querySelector(".wheel-settle-skeleton");
+      if (skel) skel.remove();
+    } else {
+      wrap.innerHTML = prevWrapHtml;
+      wrap.style.display = prevWrapDisplay;
+    }
     wheel.updateWheelScrollLock();
     handleSpinError(e, result, prevResultHtml);
   } finally {
@@ -272,7 +295,7 @@ async function doClassicSpin(cat, isRandom) {
 export function doSpin() {
   const isRandom = isRandomSpin();
   const cat = isRandom ? null : uiState.spinCat;
-  return spinMode === "wheel" ? doWheelSpin(cat, isRandom) : doClassicSpin(cat, isRandom);
+  return spinMode === "classic" ? doClassicSpin(cat, isRandom) : doWheelSpin(cat, isRandom);
 }
 
 document.addEventListener("click", (e) => {

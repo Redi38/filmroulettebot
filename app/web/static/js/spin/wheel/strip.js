@@ -1,0 +1,497 @@
+import { isWheelPostersEnabled } from "../settings/poster-toggle.js";
+import { getDockFor, pluralizeTitles } from "./wheel-build.js";
+import { WHEEL_WRAP_IDS, getWheelColors, getWheelStyle, wheelSpinState } from "./wheel-constants.js";
+import { playWheelStop, playWheelTick } from "./wheel-audio.js";
+
+// Horizontal roulette ("Лента"): a row of cards slides left to right under a
+// fixed marker in the middle and slows down until the winner sits under it.
+//
+// The track is a flex row of absolutely-known cards, so its position is pure
+// arithmetic: card i is centred at (i + 0.5) * STEP, and the track's
+// translateX is chosen so that the wanted card lands on the viewport centre.
+// Moving right means smaller indices come under the marker, so a spin
+// prepends a run of filler cards plus the winner to the idle track and slides
+// back towards them — the cards already on screen never get rebuilt.
+
+const STRIP_MAX_WIDTH = 2200;
+const STRIP_MIN_CARD = 88;
+// Long and shallow: many small cards across, not a few tall ones.
+const STRIP_MAX_CARD = 170;
+const STRIP_CARDS_ACROSS = 7;
+// The title label (+ its margin) sits above the strip; the wrap reserves the
+// same amount below so the strip itself, not the pair, is what gets centred.
+const STRIP_TITLE_RESERVE = 56;
+// Room the title label above the strip and the page's bottom gap take.
+const STRIP_VERTICAL_RESERVE = 90;
+// Keep the strip this far from the fixed dock when it fits beside it, and give
+// up on sitting beside it (drop below the dock instead) under this width.
+const STRIP_DOCK_GAP = 28;
+const STRIP_MIN_BESIDE_DOCK = 340;
+const STRIP_GAP = 10;
+const STRIP_PAD_Y = 18;
+const STRIP_REDUCED_MS = 500;
+const STRIP_REBOUND_PX = 7;
+const STRIP_REBOUND_MS = 240;
+const STRIP_WINNER_HOLD_MS = 700;
+
+function prefersReducedMotion() {
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+// rAF is paused in background tabs; a spin that ends there must still end.
+function scheduleFrame(cb) {
+  return document.hidden
+    ? { timeoutId: setTimeout(() => cb(performance.now()), 16) }
+    : { rafId: requestAnimationFrame(cb) };
+}
+function cancelFrame(h) {
+  if (!h) return;
+  if (h.rafId != null) cancelAnimationFrame(h.rafId);
+  if (h.timeoutId != null) clearTimeout(h.timeoutId);
+}
+
+function stripEase(t) { return 1 - Math.pow(1 - t, 4); }
+
+// ---- layout ---------------------------------------------------------------
+
+// Pure measurement (nothing here depends on the wrap's own padding), so it can
+// be called on every resize to decide whether a rebuild is needed.
+//
+// The strip is as long as the page allows and centred on the page both ways.
+// The fixed dock only matters if it would actually collide with the strip's
+// resting position: when the dock is collapsed (or the window is tall) the
+// strip simply runs under it at full length; otherwise it either narrows to
+// stay beside the dock or, if that leaves it too short, drops below the dock.
+function measureStrip(wrap) {
+  const wrapRect = wrap.getBoundingClientRect();
+  const fullW = Math.max(240, Math.min(STRIP_MAX_WIDTH, wrap.clientWidth - 8));
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  const room = Math.max(0, vh - wrapRect.top - 16);
+
+  const sizeFor = (viewW, clearance) => {
+    const availH = room - clearance - STRIP_VERTICAL_RESERVE;
+    const byWidth = viewW / STRIP_CARDS_ACROSS;
+    const byHeight = (availH - STRIP_PAD_Y * 2) / 1.5;
+    const cardW = Math.round(Math.max(STRIP_MIN_CARD, Math.min(STRIP_MAX_CARD, byWidth, byHeight)));
+    const cardH = Math.round(cardW * 1.5);
+    return { viewW, cardW, cardH, step: cardW + STRIP_GAP, viewH: cardH + STRIP_PAD_Y * 2, clearance };
+  };
+
+  let viewW = fullW;
+  let clearance = 0;
+  const dock = getDockFor(wrap);
+  const pos = dock ? getComputedStyle(dock).position : "";
+  if (dock && (pos === "fixed" || pos === "absolute")) {
+    const d = dock.getBoundingClientRect();
+    const centerX = wrapRect.left + wrapRect.width / 2;
+    const restingTop = wrapRect.top + room / 2 - sizeFor(fullW, 0).viewH / 2;
+    const collidesAcross = centerX + fullW / 2 > d.left;
+    const collidesDown = d.bottom + 14 > restingTop;
+    if (collidesAcross && collidesDown) {
+      const safe = Math.floor((d.left - centerX - STRIP_DOCK_GAP) * 2);
+      if (safe >= STRIP_MIN_BESIDE_DOCK) viewW = Math.min(fullW, safe);
+      else clearance = Math.max(0, Math.ceil(d.bottom - wrapRect.top) + 14);
+    }
+  }
+  return { ...sizeFor(viewW, clearance), room };
+}
+
+// Called for the skeleton too, so the placeholder gets the strip's box.
+export function applyStripWrapMetrics(wrap) {
+  const m = measureStrip(wrap);
+  // Fill the rest of the viewport so the flex column centres the strip on the
+  // page; the bottom reserve cancels the title above it (see the constant).
+  wrap.style.minHeight = m.room + "px";
+  wrap.style.paddingTop = m.clearance + "px";
+  wrap.style.paddingBottom = STRIP_TITLE_RESERVE + "px";
+  wrap.style.setProperty("--strip-w", m.viewW + "px");
+  wrap.style.setProperty("--strip-h", m.viewH + "px");
+  wrap._stripClearance = m.clearance;
+  return m;
+}
+
+// ---- cards ----------------------------------------------------------------
+
+function cssUrl(url) {
+  return `url("${String(url).replace(/["\\\n]/g, (c) => encodeURIComponent(c))}")`;
+}
+
+function makeCard(strip, poolIdx) {
+  const card = document.createElement("div");
+  card.className = "strip-card";
+  card.setAttribute("aria-hidden", "true");
+  card.style.width = strip.cardW + "px";
+  card.style.height = strip.cardH + "px";
+  const poster = strip.posters && strip.postersOn ? strip.posters[poolIdx] : null;
+  if (poster) {
+    card.classList.add("strip-card--poster");
+    card.style.backgroundImage = cssUrl(poster);
+  } else {
+    card.style.setProperty("--strip-card-c", strip.colors[poolIdx % strip.colors.length]);
+    const label = document.createElement("span");
+    label.className = "strip-card-title";
+    label.style.fontSize = Math.max(12.8, strip.cardW * 0.095) + "px";
+    label.textContent = strip.pool[poolIdx];
+    card.appendChild(label);
+  }
+  return card;
+}
+
+// x such that card `index` is centred under the marker.
+function trackXFor(strip, index) {
+  return strip.viewW / 2 - (index + 0.5) * strip.step;
+}
+
+function setTrackX(strip, x) {
+  strip.x = x;
+  strip.track.style.transform = `translate3d(${x}px, 0, 0)`;
+}
+
+function cardIndexAt(strip, x) {
+  const i = Math.floor((strip.viewW / 2 - x) / strip.step);
+  return Math.max(0, Math.min(strip.nodes.length - 1, i));
+}
+
+function setCurrent(strip, index) {
+  if (strip.currentIdx === index) return false;
+  const prev = strip.nodes[strip.currentIdx];
+  if (prev) prev.classList.remove("is-current");
+  strip.currentIdx = index;
+  const node = strip.nodes[index];
+  if (node) node.classList.add("is-current");
+  const label = strip.pool[strip.ids[index]] || "";
+  if (strip.titleEl.textContent !== label) strip.titleEl.textContent = label;
+  return true;
+}
+
+// The arrow behaves like the wheel's pointer: each card edge pushes it
+// forward as the edge reaches the marker, and it springs back once the edge
+// has passed. The push is computed from the track position itself (not from
+// a timed animation that restarts on every card), so it is continuous at any
+// speed. When cards fly by faster than the arrow could follow, the deflection
+// shrinks to a light buzz instead of a violent shake.
+const STRIP_ARROW_MAX_DEG = 16;
+const STRIP_ARROW_RAMP = 0.32; // fraction of a card over which it is pushed
+
+function updateArrow(strip, speedCardsPerSec) {
+  if (!strip.arrow) return;
+  // Position of the marker within the current card, 0 at its left edge.
+  const raw = (strip.viewW / 2 - strip.x) / strip.step;
+  const frac = raw - Math.floor(raw);
+  const push = Math.max(0, 1 - frac / STRIP_ARROW_RAMP);
+  const damp = Math.max(0.22, 1 - speedCardsPerSec / 30);
+  strip.arrow.style.setProperty("--tilt", (push * push * STRIP_ARROW_MAX_DEG * damp).toFixed(2) + "deg");
+}
+
+function resetArrow(strip) {
+  if (strip.arrow) strip.arrow.style.setProperty("--tilt", "0deg");
+}
+
+// ---- idle drift -----------------------------------------------------------
+// Like the wheel's slow idle turn: the row keeps creeping to the right (the
+// same direction a spin travels) until a spin takes over. Cards are recycled
+// instead of the row growing — when the centre moves one card left of where
+// it started, the last card goes to the front and the track is shifted back
+// by exactly one step, so the picture does not change.
+const STRIP_IDLE_CARDS_PER_SEC = 0.3;
+
+function recycleOne(strip) {
+  const n = strip.pool.length;
+  const lastNode = strip.nodes.pop();
+  strip.ids.pop();
+  if (lastNode) lastNode.remove();
+  const poolIdx = (((strip.ids[0] - 1) % n) + n) % n;
+  const node = makeCard(strip, poolIdx);
+  strip.ids.unshift(poolIdx);
+  strip.nodes.unshift(node);
+  strip.track.prepend(node);
+  if (strip.currentIdx >= 0) strip.currentIdx += 1;
+  setTrackX(strip, strip.x - strip.step);
+}
+
+export function stopStripIdle(strip) {
+  if (!strip) return;
+  strip.idleStopped = true;
+  if (strip.idleRaf != null) cancelAnimationFrame(strip.idleRaf);
+  strip.idleRaf = null;
+}
+
+function startStripIdle(strip) {
+  stopStripIdle(strip);
+  if (strip.spun || prefersReducedMotion()) return;
+  strip.idleStopped = false;
+  let last = performance.now();
+  const frame = (now) => {
+    if (strip.idleStopped || !strip.track.isConnected) { strip.idleRaf = null; return; }
+    const dt = Math.min(64, now - last) / 1000;
+    last = now;
+    const wrap = strip.wrap;
+    const paused = wheelSpinState.active
+      || wrap.style.display === "none"
+      || wrap.classList.contains("wheel-wrap--settling")
+      || wrap.classList.contains("wheel-done");
+    if (!paused) {
+      setTrackX(strip, strip.x + strip.step * STRIP_IDLE_CARDS_PER_SEC * dt);
+      while (cardIndexAt(strip, strip.x) < strip.half) recycleOne(strip);
+      setCurrent(strip, cardIndexAt(strip, strip.x));
+    }
+    strip.idleRaf = requestAnimationFrame(frame);
+  };
+  strip.idleRaf = requestAnimationFrame(frame);
+}
+
+// ---- build ----------------------------------------------------------------
+
+function sameList(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+export function buildStrip(wrapId, pool, posters, opts) {
+  const wrap = document.getElementById(wrapId);
+  if (!wrap) return null;
+  const skipEnter = !!(opts && opts.skipEnter);
+  if (posters === undefined) posters = wrap._stripPosters;
+
+  const metrics = applyStripWrapMetrics(wrap);
+  const prev = wrap._strip;
+  // Same pool, same size, strip still mounted: nothing to rebuild.
+  if (prev && prev.track.isConnected && sameList(prev.pool, pool)
+      && prev.viewW === metrics.viewW && prev.cardW === metrics.cardW && prev.postersOn === isWheelPostersEnabled()) {
+    prev.posters = posters;
+    wrap._stripPosters = posters;
+    if (prev.idleRaf == null) startStripIdle(prev);
+    return prev;
+  }
+
+  stopStripIdle(prev);
+  wrap.innerHTML = "";
+  wrap.classList.remove("wheel-done");
+  wrap.style.display = "flex";
+  wrap._stripPool = pool;
+  wrap._stripPosters = posters;
+  wrap._stripBuilt = { viewW: metrics.viewW, cardW: metrics.cardW, clearance: metrics.clearance };
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "wheel-current-title";
+  titleEl.setAttribute("aria-hidden", "true");
+  wrap.appendChild(titleEl);
+
+  const holder = document.createElement("div");
+  holder.className = "strip-holder" + (getWheelStyle() === "neon" ? " strip-holder--neon" : "") + (skipEnter ? "" : " strip-holder--enter");
+  holder.style.width = metrics.viewW + "px";
+  holder.style.height = metrics.viewH + "px";
+  holder.setAttribute("role", "img");
+  holder.setAttribute("aria-label", `Лента рулетки, вариантов: ${pool.length}. Нажми «Крутить», чтобы выбрать случайный.`);
+
+  const viewport = document.createElement("div");
+  viewport.className = "strip-viewport";
+  const track = document.createElement("div");
+  track.className = "strip-track";
+  track.style.gap = STRIP_GAP + "px";
+  track.style.padding = STRIP_PAD_Y + "px 0";
+  viewport.appendChild(track);
+  holder.appendChild(viewport);
+
+  const marker = document.createElement("div");
+  marker.className = "strip-marker";
+  const arrow = document.createElement("div");
+  arrow.className = "strip-marker-arrow";
+  marker.appendChild(arrow);
+  holder.appendChild(marker);
+  wrap.appendChild(holder);
+
+  const countEl = document.createElement("div");
+  countEl.className = "wheel-count-label";
+  countEl.textContent = pluralizeTitles(pool.length);
+  wrap.appendChild(countEl);
+
+  const strip = {
+    wrap, holder, track, marker, arrow, titleEl, pool, posters,
+    postersOn: isWheelPostersEnabled(),
+    colors: getWheelColors(),
+    ...metrics,
+    ids: [], nodes: [], x: 0, currentIdx: -1,
+  };
+
+  // Idle row: the pool in order, a random title in the middle. Enough cards
+  // each side to cover the viewport plus a spare.
+  const half = Math.ceil(metrics.viewW / 2 / metrics.step) + 2;
+  strip.half = half;
+  const n = pool.length;
+  const startAt = Math.floor(Math.random() * n);
+  const frag = document.createDocumentFragment();
+  for (let i = -half; i <= half; i++) {
+    const poolIdx = (((startAt + i) % n) + n) % n;
+    strip.ids.push(poolIdx);
+    const node = makeCard(strip, poolIdx);
+    strip.nodes.push(node);
+    frag.appendChild(node);
+  }
+  track.appendChild(frag);
+  setTrackX(strip, trackXFor(strip, half));
+  setCurrent(strip, half);
+
+  wrap._strip = strip;
+  startStripIdle(strip);
+  if (!skipEnter && !wrap.classList.contains("wheel-wrap--settling")) {
+    requestAnimationFrame(() => requestAnimationFrame(() => holder.classList.remove("strip-holder--enter")));
+  }
+  return strip;
+}
+
+// Resize: rebuild only when the strip's width actually changed.
+export function rebuildVisibleStrips() {
+  if (wheelSpinState.active) return;
+  for (const id of WHEEL_WRAP_IDS) {
+    const wrap = document.getElementById(id);
+    if (!wrap || wrap.style.display === "none" || !wrap._strip || !wrap._stripPool) continue;
+    if (wrap.classList.contains("wheel-wrap--settling")) continue;
+    if (wrap.classList.contains("wheel-done")) continue;
+    // Width, viewport height and the dock all feed the card size and the
+    // clearance, so compare the whole measurement, not just the width.
+    const m = measureStrip(wrap);
+    const built = wrap._stripBuilt || {};
+    if (Math.abs(m.viewW - (built.viewW || 0)) < 3 && m.cardW === built.cardW
+        && m.clearance === built.clearance) continue;
+    buildStrip(id, wrap._stripPool, wrap._stripPosters, { skipEnter: true });
+  }
+}
+
+// ---- spin -----------------------------------------------------------------
+
+function shuffledFiller(n, count, avoid) {
+  const out = [];
+  let last = avoid;
+  while (out.length < count) {
+    const order = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    for (const idx of order) {
+      if (n > 1 && idx === last) continue; // no identical neighbours
+      out.push(idx);
+      last = idx;
+      if (out.length === count) break;
+    }
+  }
+  return out;
+}
+
+export function spinStripTo(wrap, winnerIndex, durationMs) {
+  const strip = wrap._strip;
+  if (!strip) return Promise.resolve();
+  wheelSpinState.active = true;
+  stopStripIdle(strip);
+  strip.spun = true;
+
+  const reduced = prefersReducedMotion();
+  const duration = reduced ? Math.min(durationMs, STRIP_REDUCED_MS) : durationMs;
+  const n = strip.pool.length;
+  const half = strip.half;
+
+  // Cards to travel: enough that the fast part is a blur, few enough to keep
+  // the DOM small. Always more than the on-screen window so the winner starts
+  // off-screen.
+  const travel = reduced ? half + 6 : Math.max(half + 14, Math.min(64, Math.round((duration / 1000) * 8)));
+  const leftCount = half + 1;
+  const fillerCount = travel - half - 1;
+
+  const winnerNodeIdx = leftCount; // index in the new array
+  const left = shuffledFiller(n, leftCount, winnerIndex);
+  const filler = shuffledFiller(n, fillerCount, winnerIndex);
+  const prepend = [...left, winnerIndex, ...filler];
+
+  const frag = document.createDocumentFragment();
+  const newNodes = prepend.map((poolIdx) => {
+    const node = makeCard(strip, poolIdx);
+    frag.appendChild(node);
+    return node;
+  });
+  strip.track.prepend(frag);
+  strip.ids = [...prepend, ...strip.ids];
+  strip.nodes = [...newNodes, ...strip.nodes];
+  strip.currentIdx += prepend.length; // indices shifted by the prepended run
+  // Keep the picture still: shift by exactly the width that was added.
+  setTrackX(strip, strip.x - prepend.length * strip.step);
+
+  const startX = strip.x;
+  const jitter = (Math.random() - 0.5) * strip.cardW * 0.6;
+  const endX = trackXFor(strip, winnerNodeIdx) + jitter;
+  strip.winnerNodeIdx = winnerNodeIdx;
+  strip.titleEl.classList.remove("wheel-current-title--win");
+  strip.holder.classList.remove("strip-holder--won");
+
+  const overshoot = reduced ? 0 : STRIP_REBOUND_PX;
+  const aimX = endX + overshoot;
+  const totalDelta = aimX - startX;
+
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    let handle;
+    let lastX = startX;
+    let lastT = t0;
+    const onFrame = (x, playTick) => {
+      const now = performance.now();
+      setTrackX(strip, x);
+      const idx = cardIndexAt(strip, x);
+      if (setCurrent(strip, idx) && playTick) playWheelTick();
+      if (!reduced) {
+        const dt = Math.max(1, now - lastT) / 1000;
+        updateArrow(strip, Math.abs(x - lastX) / strip.step / dt);
+      }
+      lastX = x;
+      lastT = now;
+    };
+    const rebound = () => {
+      const r0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - r0) / STRIP_REBOUND_MS);
+        const e = 1 - Math.pow(1 - t, 3);
+        onFrame(aimX + (endX - aimX) * e, false);
+        if (t < 1) handle = scheduleFrame(step);
+        else { resetArrow(strip); wheelSpinState.active = false; resolve(); }
+      };
+      handle = scheduleFrame(step);
+    };
+    const tick = (now) => {
+      const t = Math.min(1, (now - t0) / duration);
+      onFrame(startX + totalDelta * stripEase(t), true);
+      if (t < 1) { handle = scheduleFrame(tick); return; }
+      cancelFrame(handle);
+      playWheelStop();
+      if (overshoot) rebound();
+      else { resetArrow(strip); wheelSpinState.active = false; resolve(); }
+    };
+    handle = scheduleFrame(tick);
+  });
+}
+
+// Landing: dim the losers, glow the winner, let the title pop, hold a beat.
+export function highlightStripWinner(wrap) {
+  const strip = wrap._strip;
+  if (!strip) return Promise.resolve();
+  const winner = strip.nodes[strip.winnerNodeIdx];
+  strip.holder.classList.add("strip-holder--won");
+  if (winner) winner.classList.add("is-winner");
+  setCurrent(strip, strip.winnerNodeIdx);
+  strip.titleEl.classList.remove("wheel-current-title--win");
+  void strip.titleEl.offsetWidth;
+  strip.titleEl.classList.add("wheel-current-title--win");
+  return new Promise((r) => setTimeout(r, prefersReducedMotion() ? 200 : STRIP_WINNER_HOLD_MS));
+}
+
+// Poster toggle: re-style the cards that are on screen in place.
+export function restyleStripCards(wrap) {
+  const strip = wrap && wrap._strip;
+  if (!strip) return;
+  strip.postersOn = isWheelPostersEnabled();
+  strip.nodes.forEach((old, i) => {
+    const fresh = makeCard(strip, strip.ids[i]);
+    for (const flag of ["is-current", "is-winner"]) {
+      if (old.classList.contains(flag)) fresh.classList.add(flag);
+    }
+    old.replaceWith(fresh);
+    strip.nodes[i] = fresh;
+  });
+}

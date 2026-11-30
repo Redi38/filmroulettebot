@@ -4,6 +4,7 @@ import { overlay } from "../../core/menu.js";
 import { skeletonWheelHtml } from "../../core/skeleton.js";
 import { placeholderHtml } from "../../core/utils.js";
 import { hasActiveRandomFilters, randomFilterQuery } from "../settings/random-filters.js";
+import { spinMode } from "../settings/spin-mode.js";
 import { resetSpinResult } from "../settings/spin-category.js";
 import { isWeightedMode } from "../settings/weighted-mode.js";
 import { getWheelHubImage } from "./hub-upload.js";
@@ -12,6 +13,7 @@ import { setCanvasRotation } from "./spin.js";
 import { syncSpinResultClearance, wheelLayoutQuietFor } from "./viewport.js";
 import { WHEEL_WRAP_IDS, getWheelDPR, getWheelStyle } from "./wheel-constants.js";
 import { drawWheel, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
+import { applyStripWrapMetrics, buildStrip } from "./strip.js";
 import { attachWheelHover, startWheelIdle } from "./wheel-idle.js";
 
 // Roulette wheel: DOM construction — the wrap/holder/canvas/hub markup
@@ -22,7 +24,7 @@ export function getDockFor(wrap) {
   return wrap.parentElement && wrap.parentElement.querySelector(".spin-controls-dock");
 }
 
-function pluralizeTitles(n) {
+export function pluralizeTitles(n) {
   const mod10 = n % 10, mod100 = n % 100;
   let word;
   if (mod10 === 1 && mod100 !== 11) word = "позиция";
@@ -40,9 +42,13 @@ export function resetWheelWraps() {
     wrap.style.display = "none";
     wrap.style.minHeight = "";
     wrap.style.paddingTop = "";
+    wrap.style.paddingBottom = "";
     wrap._wheelPool = null;
     wrap._wheelWeights = null;
     wrap._wheelCat = null;
+    wrap._strip = null;
+    wrap._stripPool = null;
+    wrap._stripPosters = null;
     wrap._wheelSkeletonShownAt = null;
     wrap._settleToken = (wrap._settleToken || 0) + 1;
   }
@@ -107,12 +113,15 @@ function awaitWheelLayoutReady() {
 export function prepIdleWheelSkeleton(cat) {
   const wrap = document.getElementById("spin-wheel-wrap");
   if (!wrap || wrap.querySelector(".wheel-settle-skeleton")) return;
-  const hadWheel = !!wrap.querySelector(".wheel-canvas");
+  const stripMode = spinMode === "strip";
+  wrap.classList.toggle("wheel-wrap--strip", stripMode);
+  const hadWheel = !!wrap.querySelector(stripMode ? ".strip-holder" : ".wheel-canvas");
   if (!hadWheel) {
     wrap.innerHTML = "";
     wrap.classList.remove("wheel-done");
     wrap.style.display = "flex";
-    if (wrap._wheelMetrics) applyWheelWrapMetrics(wrap, wrap._wheelMetrics);
+    if (stripMode) applyStripWrapMetrics(wrap);
+    else if (wrap._wheelMetrics) applyWheelWrapMetrics(wrap, wrap._wheelMetrics);
     else applyWheelWrapMetrics(wrap);
     const result = document.getElementById("spin-result");
     if (result) result.innerHTML = "";
@@ -165,7 +174,12 @@ export async function showIdleWheel(cat) {
       syncSpinResultClearance();
       return;
     }
-    buildSettledWheel("spin-wheel-wrap", pool, data.wheel_weights, data.wheel_posters);
+    if (spinMode === "strip") {
+      buildStrip("spin-wheel-wrap", pool, data.wheel_posters);
+      revealSettledWheel(wrap);
+    } else {
+      buildSettledWheel("spin-wheel-wrap", pool, data.wheel_weights, data.wheel_posters);
+    }
     wrap._wheelCat = cat;
     syncSpinResultClearance();
   } catch (e) {
@@ -184,6 +198,7 @@ export async function showIdleWheel(cat) {
 function applyWheelWrapMetrics(wrap, known) {
   wrap.style.minHeight = "";
   wrap.style.paddingTop = "";
+  wrap.style.paddingBottom = "";
   if (known) {
     wrap.style.paddingTop = known.dockClearance + "px";
     wrap.style.minHeight = (known.cssSize + known.dockClearance + WHEEL_VERTICAL_RESERVE) + "px";
@@ -362,7 +377,10 @@ function mountWheelSettleSkeleton(wrap, opts) {
   const group = skel.querySelector(".skel-wheel-wrap");
   if (group && !animate) group.style.animation = "none";
   const metrics = wrap._wheelMetrics;
-  if (metrics) {
+  if (wrap.classList.contains("wheel-wrap--strip")) {
+    // Sized by --strip-w/--strip-h from applyStripWrapMetrics (see spin-wheel.css).
+    skel.style.top = (wrap._stripClearance || 0) + "px";
+  } else if (metrics) {
     skel.style.top = metrics.dockClearance + "px";
     const disc = skel.querySelector(".skel-wheel-disc");
     if (disc) { disc.style.width = metrics.cssSize + "px"; disc.style.height = metrics.cssSize + "px"; }
@@ -375,9 +393,9 @@ function revealSettledWheel(wrap) {
   const skel = wrap.querySelector(".wheel-settle-skeleton");
   if (skel) skel.remove();
   wrap._wheelSkeletonShownAt = null;
-  const holder = wrap.querySelector(".wheel-holder");
+  const holder = wrap.querySelector(".wheel-holder, .strip-holder");
   if (!holder) return;
   requestAnimationFrame(() => {
-    requestAnimationFrame(() => holder.classList.remove("wheel-holder--enter"));
+    requestAnimationFrame(() => holder.classList.remove("wheel-holder--enter", "strip-holder--enter"));
   });
 }

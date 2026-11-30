@@ -9,7 +9,7 @@ import { isWeightedMode } from "./weighted-mode.js";
 // (never at module-eval time, the settings modules import each other).
 export function updateSpinSettingsSummary() {
   const parts = [uiState.spinCat === RANDOM_CAT ? "Все списки" : (CATS[uiState.spinCat] || uiState.spinCat)];
-  parts.push(spinMode === "wheel" ? "Колесо" : "Классика");
+  parts.push(spinMode === "wheel" ? "Колесо" : spinMode === "strip" ? "Лента" : "Классика");
   if (spinMode === "wheel" && isWeightedMode()) parts.push("По весу");
   if (isRandomSpin()) {
     const f = randomFilterParams();

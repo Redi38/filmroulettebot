@@ -3,6 +3,7 @@ import { playWheelStop } from "./wheel-audio.js";
 import { buildSettledWheel, buildWheel } from "./wheel-build.js";
 import { WHEEL_WRAP_IDS, getWheelDPR, wheelSpinState } from "./wheel-constants.js";
 import { drawWheel, drawWheelSegments, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
+import { rebuildVisibleStrips } from "./strip.js";
 import { hideWheelHoverLabel, stopWheelIdle, wheelIdleRedraw } from "./wheel-idle.js";
 
 const WHEEL_REDUCED_MOTION_SPIN_MS = 500;
@@ -163,6 +164,7 @@ export function highlightWheelWinner(canvas, winnerIndex) {
 // at the same size is invisible.
 export function rebuildVisibleWheels() {
   if (wheelSpinState.active) return;
+  rebuildVisibleStrips();
   for (const id of WHEEL_WRAP_IDS) {
     const wrap = document.getElementById(id);
     if (!wrap || wrap.style.display === "none" || !wrap._wheelPool) continue;

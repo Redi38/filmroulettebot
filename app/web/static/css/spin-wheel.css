@@ -421,8 +421,16 @@ body.dock-ready .wheel-audio-controls { opacity: 1; pointer-events: auto; }
 .spin-speed-control input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none; margin: 0;
 }
-.spin-speed-control input[type="number"]:focus { border-color: var(--primary); }
-.spin-speed-control input[type="number"]:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* One ring, not two. The global :focus-visible outline sat outside an
+   already-orange border, and an outer glow got clipped by the dock's
+   overflow. Drawing the ring inside the box (border + inset shadow) cannot be
+   clipped and follows the input's own radius. */
+.spin-speed-control input[type="number"] { transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease; }
+.spin-speed-control input[type="number"]:focus,
+.spin-speed-control input[type="number"]:focus-visible {
+  outline: none; border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
 .spin-speed-control .spin-speed-unit { font-size: 13px; color: var(--muted); }
 
 .wheel-wrap {
@@ -709,4 +717,100 @@ body.dock-ready .wheel-audio-controls { opacity: 1; pointer-events: auto; }
   .sound-theme-menu, .cat-select-menu,
   .sound-theme-dropdown.open .sound-theme-menu, .cat-select-dropdown.open .cat-select-menu,
   .sound-theme-chevron, .cat-select-chevron { transition: none; transform: none; }
+}
+
+/* ---- Horizontal roulette ("Лента") ----------------------------------------
+   A row of cards slides left to right under a fixed marker. JS positions the
+   track with translate3d (see js/spin/wheel/strip.js); everything here is
+   look and feel. */
+.strip-holder {
+  position: relative; max-width: 100%; flex: none;
+  border-radius: 18px; background: var(--card); border: 1px solid var(--border);
+  box-shadow: 0 10px 26px rgba(0,0,0,0.35);
+  transition: opacity 0.32s ease, transform 0.32s var(--ease-out);
+}
+.vt-spin-landing .strip-holder { view-transition-name: spin-hero; }
+.strip-holder--enter { opacity: 0; transform: scale(0.985); }
+.strip-viewport {
+  position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit;
+  /* Cards fade out towards both edges. */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+}
+.strip-track {
+  display: flex; align-items: center; width: max-content; height: 100%;
+  box-sizing: border-box; will-change: transform;
+}
+.strip-card {
+  position: relative; flex: none; box-sizing: border-box; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 12px; border: 1px solid rgba(255,255,255,0.08);
+  background: linear-gradient(160deg, var(--strip-card-c, var(--card)), rgba(9,12,22,0.55)) , var(--strip-card-c, var(--card));
+  background-blend-mode: multiply;
+  transition: transform 0.14s var(--ease-out), opacity 0.35s ease, box-shadow 0.35s ease;
+}
+.strip-card--poster { background-size: cover; background-position: center; background-blend-mode: normal; }
+.strip-card::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0) 38%);
+}
+.strip-card-title {
+  position: relative; z-index: 1; padding: 8px; max-width: 100%;
+  font-weight: 700; font-size: 0.8rem; line-height: 1.2; text-align: center; color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.55);
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.strip-card.is-current { transform: scale(1.06); }
+
+/* Neon: same glow as the wheel, drawn on a pseudo-element because the
+   viewport's edge mask would clip a shadow on the viewport itself. */
+.strip-holder--neon::before, .strip-holder--neon-exit::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+}
+.strip-holder--neon { border-color: rgba(var(--primary-rgb), 0.65); }
+.strip-holder--neon::before {
+  animation: wheel-neon-fade-in 0.6s ease-out, wheel-neon-glow 2.4s ease-in-out 0.6s infinite;
+}
+.strip-holder--neon-exit::before { animation: wheel-neon-fade-out 0.5s ease-in forwards; }
+.strip-holder--neon .strip-marker::before {
+  box-shadow: 0 0 16px 3px rgba(var(--primary-rgb), 0.95), 0 0 30px 8px rgba(var(--primary-2-rgb), 0.35);
+}
+
+/* The marker: a thin line with a notch at the top and bottom. */
+.strip-marker {
+  position: absolute; top: -8px; bottom: -8px; left: 50%; width: 0; z-index: 2;
+  pointer-events: none; transform-origin: 50% 0;
+}
+.strip-marker::before {
+  content: ""; position: absolute; top: 8px; bottom: 8px; left: -1.5px; width: 3px; border-radius: 2px;
+  background: linear-gradient(180deg, var(--primary), var(--primary-2));
+  box-shadow: 0 0 12px rgba(var(--primary-rgb), 0.75);
+}
+.strip-marker-arrow {
+  position: absolute; top: 0; left: -9px; width: 18px; height: 11px;
+  background: var(--primary);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  /* Pivots on its top edge like the wheel's pointer; --tilt is set per frame
+     from the track position (see updateArrow in strip.js). */
+  transform-origin: 50% 0; transform: rotate(var(--tilt, 0deg));
+  transition: transform 70ms ease-out;
+}
+
+/* Landing: everything but the winner steps back. */
+.strip-holder--won .strip-card { opacity: 0.32; }
+.strip-holder--won .strip-card.is-winner {
+  opacity: 1; transform: scale(1.1); z-index: 1;
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.9), 0 0 28px rgba(var(--primary-rgb), 0.6);
+}
+.wheel-wrap.wheel-done .strip-holder { animation: wheelPop 0.4s var(--ease-spring); }
+
+/* Placeholder while the strip is being measured: same box as the strip. */
+.wheel-wrap--strip .wheel-settle-skeleton .skel-wheel-disc {
+  width: var(--strip-w, min(100%, 900px)) !important; height: var(--strip-h, 220px) !important;
+  max-width: 100%; aspect-ratio: auto; border-radius: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip-card, .strip-marker-arrow { transition: none; }
 }

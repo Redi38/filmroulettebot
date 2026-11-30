@@ -1,6 +1,6 @@
 import { getLS, setLS } from "../../core/storage.js";
 import { renderControlOnAllDocks } from "./dock-controls.js";
-import { spinMode } from "./spin-mode.js";
+import { isReelMode } from "./spin-mode.js";
 
 // ---- confetti effect ---------------------------------------------------
 const CONFETTI_ENABLED_KEY = "filmroulette_confetti_enabled";
@@ -17,12 +17,12 @@ let confettiJustToggled = false;
 
 export function renderConfettiToggle(containerId) {
   const fxSection = document.getElementById(containerId.replace(/-confetti-toggle$/, "-fx-section"));
-  if (fxSection) fxSection.classList.toggle("visible", spinMode === "wheel");
+  if (fxSection) fxSection.classList.toggle("visible", isReelMode());
 
   const el = document.getElementById(containerId);
   if (!el) return;
   el.innerHTML = "";
-  el.className = "confetti-toggle-wrap" + (spinMode === "wheel" ? " visible" : "");
+  el.className = "confetti-toggle-wrap" + (isReelMode() ? " visible" : "");
 
   const btn = document.createElement("button");
   btn.type = "button";

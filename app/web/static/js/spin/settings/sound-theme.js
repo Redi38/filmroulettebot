@@ -1,6 +1,6 @@
 import { getLS, setLS } from "../../core/storage.js";
 import { renderControlOnAllDocks } from "./dock-controls.js";
-import { spinMode } from "./spin-mode.js";
+import { isReelMode } from "./spin-mode.js";
 import { wheelMuted } from "./wheel-mute.js";
 
 // ---- wheel sound theme -------------------------------------------------------
@@ -41,7 +41,7 @@ document.addEventListener("keydown", (e) => {
 export function renderSoundThemeToggle(containerId) {
   const el = document.getElementById(containerId);
   if (!el) return;
-  el.className = "sound-theme-wrap" + (spinMode === "wheel" && !wheelMuted ? " visible" : "");
+  el.className = "sound-theme-wrap" + (isReelMode() && !wheelMuted ? " visible" : "");
 
   // Built once and then only updated: picking a theme re-renders this control,
   // and rebuilding it would cut the menu's close animation short (see

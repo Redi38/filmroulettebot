@@ -2,7 +2,7 @@ import { isRandomSpin, uiState } from "../../core/state.js";
 import { getLS, setLS } from "../../core/storage.js";
 import { loadWheel } from "../wheel/loader.js";
 import { DOCK_PREFIXES } from "./dock-controls.js";
-import { spinMode } from "./spin-mode.js";
+import { isReelMode } from "./spin-mode.js";
 import { updateSpinSettingsSummary } from "./spin-summary.js";
 
 // ---- "Рандом" wheel preferences -------------------------------------------
@@ -93,5 +93,5 @@ async function onFiltersChanged(toggledKey) {
   if (!isRandomSpin() || uiState.currentView !== "spin" || uiState.currentCardData) return;
   const wheel = await loadWheel();
   if (wheel.wheelSpinState.active) return;
-  if (spinMode === "wheel") wheel.showIdleWheel(uiState.spinCat);
+  if (isReelMode()) wheel.showIdleWheel(uiState.spinCat);
 }

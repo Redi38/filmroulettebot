@@ -1,5 +1,5 @@
 import { getLS, setLS } from "../../core/storage.js";
-import { spinMode } from "./spin-mode.js";
+import { isReelMode, spinMode } from "./spin-mode.js";
 
 // ---- spin speed --------------------------------------------------------------
 const SPIN_SPEED_KEY = "filmroulette_spin_speed";
@@ -29,13 +29,13 @@ export function renderSpinSpeedControl(containerId) {
   const el = document.getElementById(containerId);
   if (!el) return;
   el.innerHTML = "";
-  el.className = "spin-speed-wrap" + (spinMode === "wheel" ? " visible" : "");
+  el.className = "spin-speed-wrap" + (isReelMode() ? " visible" : "");
 
   const control = document.createElement("div");
   control.className = "spin-speed-control";
 
   const label = document.createElement("label");
-  label.textContent = "⏱ Скорость колеса";
+  label.textContent = spinMode === "strip" ? "⏱ Скорость ленты" : "⏱ Скорость колеса";
 
   const input = document.createElement("input");
   input.type = "number";

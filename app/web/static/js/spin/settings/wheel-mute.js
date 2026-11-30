@@ -1,7 +1,7 @@
 import { getLS, setLS } from "../../core/storage.js";
 import { renderControlOnAllDocks, renderIconToggle } from "./dock-controls.js";
 import { closeSoundThemeMenus, renderSoundThemeToggle } from "./sound-theme.js";
-import { spinMode } from "./spin-mode.js";
+import { isReelMode } from "./spin-mode.js";
 
 // ---- wheel sound mute -------------------------------------------------------
 const WHEEL_MUTED_KEY = "filmroulette_wheel_muted";
@@ -38,7 +38,7 @@ const WHEEL_ICON_MUTED =
 export function renderWheelMuteToggle(containerId) {
   renderIconToggle(containerId, {
     containerClass: "wheel-mute-wrap",
-    visible: spinMode === "wheel",
+    visible: isReelMode(),
     active: wheelMuted,
     btnClass: "wheel-mute-btn",
     activeClass: "muted",

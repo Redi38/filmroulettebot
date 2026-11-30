@@ -42,6 +42,7 @@ export function renderPosterToggle(containerId) {
     const wheel = await loadWheel();
     for (const id of wheel.WHEEL_WRAP_IDS) {
       const wrap = document.getElementById(id);
+      if (wrap && wrap._strip) { wheel.restyleStripCards(wrap); continue; }
       if (!wrap || !wrap._wheelPool) continue;
       const canvas = wrap.querySelector(".wheel-canvas");
       if (canvas) wheel.drawWheel(canvas, wrap._wheelPool, wheel.getWheelDPR(), wrap._wheelWeights);

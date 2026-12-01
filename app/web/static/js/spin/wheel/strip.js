@@ -66,18 +66,12 @@ function measureStrip(wrap) {
   const wrapRect = wrap.getBoundingClientRect();
   const fullW = Math.max(240, Math.min(STRIP_MAX_WIDTH, wrap.clientWidth - 8));
   const vh = document.documentElement.clientHeight || window.innerHeight;
-  const dock = getDockFor(wrap);
-  const pos = dock ? getComputedStyle(dock).position : "";
-  // On wide screens the dock sits in the page flow above the strip. Opening its
-  // settings pushes the strip down (it scrolls) rather than shrinking it, so the
-  // open panel's height is left out of the room the cards are sized from.
-  let openExtra = 0;
-  if (dock && pos !== "fixed" && pos !== "absolute" && wrap.classList.contains("wheel-wrap--strip")
-      && window.matchMedia && window.matchMedia("(min-width: 900px)").matches) {
-    const body = dock.querySelector(":scope > .filter-panel-body");
-    openExtra = body ? body.offsetHeight : 0;
-  }
-  const room = Math.max(0, vh - (wrapRect.top - openExtra) - 16);
+  // The wrap ends where the page's own bottom padding begins; filling the
+  // window past that made the document taller than the window, so a page
+  // scrollbar showed up even though everything fitted.
+  const main = wrap.closest("main");
+  const bottomPad = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
+  const room = Math.max(0, vh - wrapRect.top - bottomPad - 2);
 
   const sizeFor = (viewW, clearance) => {
     const availH = room - clearance - STRIP_VERTICAL_RESERVE;
@@ -90,6 +84,8 @@ function measureStrip(wrap) {
 
   let viewW = fullW;
   let clearance = 0;
+  const dock = getDockFor(wrap);
+  const pos = dock ? getComputedStyle(dock).position : "";
   if (dock && (pos === "fixed" || pos === "absolute")) {
     const d = dock.getBoundingClientRect();
     const centerX = wrapRect.left + wrapRect.width / 2;
@@ -105,6 +101,21 @@ function measureStrip(wrap) {
   return { ...sizeFor(viewW, clearance), room };
 }
 
+// On a tall window the free area under the dock is big, and centring the strip
+// in it leaves the strip well below the middle of the screen. Pull it up to the
+// window's centre, but never so far that its title would touch the dock. Works
+// by growing the wrap's bottom padding (the flex column centres in what is
+// left); returns the extra padding in px. Desktop layout only.
+function stripLift(wrap, m) {
+  if (!window.matchMedia || !window.matchMedia("(min-width: 900px)").matches) return 0;
+  const vh = document.documentElement.clientHeight || window.innerHeight;
+  const top = wrap.getBoundingClientRect().top;
+  const center = top + (m.room + m.clearance) / 2;
+  const lowestAllowed = top + m.clearance + STRIP_TITLE_RESERVE + 8 + m.viewH / 2;
+  const target = Math.max(vh / 2, lowestAllowed);
+  return target < center ? Math.round(2 * (center - target)) : 0;
+}
+
 // Called for the skeleton too, so the placeholder gets the strip's box.
 export function applyStripWrapMetrics(wrap) {
   const m = measureStrip(wrap);
@@ -112,7 +123,7 @@ export function applyStripWrapMetrics(wrap) {
   // page; the bottom reserve cancels the title above it (see the constant).
   wrap.style.minHeight = m.room + "px";
   wrap.style.paddingTop = m.clearance + "px";
-  wrap.style.paddingBottom = STRIP_TITLE_RESERVE + "px";
+  wrap.style.paddingBottom = (STRIP_TITLE_RESERVE + stripLift(wrap, m)) + "px";
   wrap.style.setProperty("--strip-w", m.viewW + "px");
   wrap.style.setProperty("--strip-h", m.viewH + "px");
   wrap._stripClearance = m.clearance;
@@ -302,6 +313,28 @@ function sameList(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+// The previous tape's ids around the card under the marker, 2 * half + 1 of
+// them; whatever the old tape did not reach is continued the way it is built
+// (next title in order, or a weighted draw).
+function keptSequence(prev, strip, half) {
+  const n = strip.pool.length;
+  const out = new Array(2 * half + 1).fill(null);
+  for (let i = -half; i <= half; i++) {
+    const j = prev.currentIdx + i;
+    if (j >= 0 && j < prev.ids.length) out[i + half] = prev.ids[j];
+  }
+  const first = out.findIndex((v) => v != null);
+  if (first < 0) return null;
+  for (let k = first - 1; k >= 0; k--) {
+    out[k] = strip.sampler ? drawWeighted(strip.sampler, out[k + 1]) : (((out[k + 1] - 1) % n) + n) % n;
+  }
+  for (let k = first + 1; k < out.length; k++) {
+    if (out[k] != null) continue;
+    out[k] = strip.sampler ? drawWeighted(strip.sampler, out[k - 1]) : (out[k - 1] + 1) % n;
+  }
+  return out;
+}
+
 export function buildStrip(wrapId, pool, posters, opts) {
   const wrap = document.getElementById(wrapId);
   if (!wrap) return null;
@@ -311,6 +344,7 @@ export function buildStrip(wrapId, pool, posters, opts) {
 
   const metrics = applyStripWrapMetrics(wrap);
   const prev = wrap._strip;
+  const keepSequence = !!(opts && opts.keepSequence);
   // Same pool, same size, strip still mounted: nothing to rebuild.
   if (prev && prev.track.isConnected && sameList(prev.pool, pool)
       && sameList(prev.weights, weights)
@@ -379,7 +413,12 @@ export function buildStrip(wrapId, pool, posters, opts) {
   strip.half = half;
   const n = pool.length;
   const startAt = Math.floor(Math.random() * n);
-  const idleIds = strip.sampler ? weightedRun(strip.sampler, 2 * half + 1, -1) : null;
+  let idleIds = strip.sampler ? weightedRun(strip.sampler, 2 * half + 1, -1) : null;
+  // A rebuild caused only by a resize keeps the titles that were on the tape,
+  // centred on the one under the marker, instead of drawing a new set.
+  const kept = keepSequence && prev && prev.currentIdx >= 0 && sameList(prev.pool, pool)
+    && sameList(prev.weights, weights) ? keptSequence(prev, strip, half) : null;
+  if (kept) idleIds = kept;
   const frag = document.createDocumentFragment();
   for (let i = -half; i <= half; i++) {
     const poolIdx = idleIds ? idleIds[i + half] : (((startAt + i) % n) + n) % n;
@@ -413,8 +452,13 @@ export function rebuildVisibleStrips() {
     const m = measureStrip(wrap);
     const built = wrap._stripBuilt || {};
     if (Math.abs(m.viewW - (built.viewW || 0)) < 3 && m.cardW === built.cardW
-        && m.clearance === built.clearance) continue;
-    buildStrip(id, wrap._stripPool, wrap._stripPosters, { skipEnter: true, weights: wrap._stripWeights });
+        && m.clearance === built.clearance) {
+      // Same cards, but the window's height may have changed: re-fit the wrap
+      // (its height and where the strip sits in it) without touching the tape.
+      applyStripWrapMetrics(wrap);
+      continue;
+    }
+    buildStrip(id, wrap._stripPool, wrap._stripPosters, { skipEnter: true, keepSequence: true, weights: wrap._stripWeights });
   }
 }
 

@@ -137,6 +137,16 @@ function buildCatSelect(options) {
     if (wasOpen) return;
     dropdown.classList.add("open");
     btn.setAttribute("aria-expanded", "true");
+    // Where CSS makes the menu fixed (the Лента settings bar, whose body
+    // scrolls sideways) it needs viewport coordinates; elsewhere it stays put.
+    if (getComputedStyle(menu).position === "fixed") {
+      const r = btn.getBoundingClientRect();
+      menu.style.top = `${Math.round(r.bottom + 6)}px`;
+      menu.style.left = `${Math.round(r.left)}px`;
+    } else {
+      menu.style.top = "";
+      menu.style.left = "";
+    }
   };
 
   const menu = document.createElement("div");

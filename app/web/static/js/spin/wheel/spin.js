@@ -47,30 +47,6 @@ function flickWheelPointer(canvas) {
   pointer.classList.add("wheel-pointer--flick");
 }
 
-// The wheel overshoots its resting angle by this much and then eases back,
-// so the stop reads as momentum being absorbed rather than the animation
-// simply reaching the end of its timeline. Overshooting *forward* and
-// settling back means the final angle is still exactly the winning one.
-const WHEEL_SETTLE_REBOUND_DEG = 1.6;
-const WHEEL_SETTLE_REBOUND_MS = 260;
-
-function settleWheelRebound(canvas, fromDeg, toDeg, onFrame) {
-  return new Promise((resolve) => {
-    const start = performance.now();
-    const delta = toDeg - fromDeg;
-    const ease = (t) => 1 - Math.pow(1 - t, 3);
-    const step = (now) => {
-      const t = Math.min(1, (now - start) / WHEEL_SETTLE_REBOUND_MS);
-      const deg = fromDeg + delta * ease(t);
-      setCanvasRotation(canvas, deg);
-      if (onFrame) onFrame(deg);
-      if (t < 1) scheduleWheelFrame(step);
-      else resolve();
-    };
-    scheduleWheelFrame(step);
-  });
-}
-
 export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
   wheelSpinState.active = true;
   stopWheelIdle(canvas);
@@ -99,10 +75,7 @@ export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
     const startMod = ((startDeg % 360) + 360) % 360;
     const deltaToTarget = ((finalMod - startMod) % 360 + 360) % 360;
     const endDeg = startDeg + extraSpins * 360 + deltaToTarget;
-    // Aim past the winning angle; the rebound below walks the difference off.
-    const overshoot = reduced ? 0 : WHEEL_SETTLE_REBOUND_DEG;
-    const overshootDeg = endDeg + overshoot;
-    const totalDelta = overshootDeg - startDeg;
+    const totalDelta = endDeg - startDeg;
 
     const onCross = reduced ? null : () => flickWheelPointer(canvas);
     const startTime = performance.now();
@@ -110,20 +83,11 @@ export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
 
     const finish = () => {
       cancelWheelFrame(frameHandle);
-      setCanvasRotation(canvas, overshootDeg);
-      updatePointerTitle(canvas, ((overshootDeg % 360) + 360) % 360, true, onCross);
+      setCanvasRotation(canvas, endDeg);
+      updatePointerTitle(canvas, ((endDeg % 360) + 360) % 360, true, onCross);
       playWheelStop();
-      const settle = overshoot
-        ? settleWheelRebound(canvas, overshootDeg, endDeg, (deg) => {
-            updatePointerTitle(canvas, ((deg % 360) + 360) % 360, false, null);
-          })
-        : Promise.resolve();
-      settle.then(() => {
-        setCanvasRotation(canvas, endDeg);
-        updatePointerTitle(canvas, ((endDeg % 360) + 360) % 360, false, null);
-        wheelSpinState.active = false;
-        resolve();
-      });
+      wheelSpinState.active = false;
+      resolve();
     };
 
     const tick = (now) => {

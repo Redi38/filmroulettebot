@@ -43,7 +43,13 @@ window.addEventListener("resize", debounce(() => {
   positionCatChipThumb(document.getElementById("list-cat-select"), null, false);
 }, 150));
 
+// Latest-call-wins: a slow response (Marvel/DC also fetch a featured card) must
+// not paint over the list the person has since switched to.
+let listLoadSeq = 0;
+
 export async function loadList(page) {
+  const seq = ++listLoadSeq;
+  const isStale = () => seq !== listLoadSeq;
   if (page) currentListPage = page;
   else currentListPage = 1;
 
@@ -104,6 +110,7 @@ export async function loadList(page) {
     const [featuredCard, data] = await Promise.all([
       featuredPromise, itemsPromise, containerFadeOutPromise, featuredFadeOutPromise,
     ]);
+    if (isStale()) return;
 
     if (isFeaturedCat && isFreshView) {
       featured.innerHTML = featuredCard
@@ -172,6 +179,7 @@ export async function loadList(page) {
     if (data.total_pages > 1) container.appendChild(paginationRow(data.page, data.total_pages, (p) => loadList(p)));
     fadeIn(container);
   } catch (e) {
+    if (isStale()) return;
     showLoadError(container, e);
   }
 }

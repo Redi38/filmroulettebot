@@ -30,8 +30,6 @@ const STRIP_MIN_BESIDE_DOCK = 340;
 const STRIP_GAP = 10;
 const STRIP_PAD_Y = 18;
 const STRIP_REDUCED_MS = 500;
-const STRIP_REBOUND_PX = 7;
-const STRIP_REBOUND_MS = 240;
 const STRIP_WINNER_HOLD_MS = 700;
 
 function prefersReducedMotion() {
@@ -123,11 +121,32 @@ export function applyStripWrapMetrics(wrap) {
   // page; the bottom reserve cancels the title above it (see the constant).
   wrap.style.minHeight = m.room + "px";
   wrap.style.paddingTop = m.clearance + "px";
-  wrap.style.paddingBottom = (STRIP_TITLE_RESERVE + stripLift(wrap, m)) + "px";
+  const padBottom = STRIP_TITLE_RESERVE + stripLift(wrap, m);
+  wrap.style.paddingBottom = padBottom + "px";
   wrap.style.setProperty("--strip-w", m.viewW + "px");
   wrap.style.setProperty("--strip-h", m.viewH + "px");
   wrap._stripClearance = m.clearance;
+  wrap._stripPadBottom = padBottom;
   return m;
+}
+
+// The loading placeholder is an absolutely positioned overlay, so it does not
+// see the wrap's padding. Give it the wrap's content box (inset by the same
+// top clearance and bottom reserve) so its title + strip block is centred
+// exactly where the real title + strip column ends up.
+export function syncStripSkeleton(wrap, skelEl) {
+  const skel = skelEl || wrap.querySelector(".wheel-settle-skeleton");
+  if (!skel) return;
+  const top = wrap._stripClearance || 0;
+  const bottom = wrap._stripPadBottom || 0;
+  skel.style.top = top + "px";
+  skel.style.bottom = bottom + "px";
+  // On a very short window the real column (title + strip) is taller than the
+  // room measured for it and simply makes the wrap grow. The overlay can't
+  // push the wrap open by itself, so give it the same minimum height.
+  const col = skel.firstElementChild;
+  const need = col ? Math.ceil(col.offsetHeight) + top + bottom : 0;
+  if (need > (parseFloat(wrap.style.minHeight) || 0)) wrap.style.minHeight = need + "px";
 }
 
 // ---- weighted tape ----------------------------------------------------------
@@ -527,9 +546,7 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
   strip.titleEl.classList.remove("wheel-current-title--win");
   strip.holder.classList.remove("strip-holder--won");
 
-  const overshoot = reduced ? 0 : STRIP_REBOUND_PX;
-  const aimX = endX + overshoot;
-  const totalDelta = aimX - startX;
+  const totalDelta = endX - startX;
 
   return new Promise((resolve) => {
     const t0 = performance.now();
@@ -548,25 +565,15 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
       lastX = x;
       lastT = now;
     };
-    const rebound = () => {
-      const r0 = performance.now();
-      const step = (now) => {
-        const t = Math.min(1, (now - r0) / STRIP_REBOUND_MS);
-        const e = 1 - Math.pow(1 - t, 3);
-        onFrame(aimX + (endX - aimX) * e, false);
-        if (t < 1) handle = scheduleFrame(step);
-        else { resetArrow(strip); wheelSpinState.active = false; resolve(); }
-      };
-      handle = scheduleFrame(step);
-    };
     const tick = (now) => {
       const t = Math.min(1, (now - t0) / duration);
       onFrame(startX + totalDelta * stripEase(t), true);
       if (t < 1) { handle = scheduleFrame(tick); return; }
       cancelFrame(handle);
       playWheelStop();
-      if (overshoot) rebound();
-      else { resetArrow(strip); wheelSpinState.active = false; resolve(); }
+      resetArrow(strip);
+      wheelSpinState.active = false;
+      resolve();
     };
     handle = scheduleFrame(tick);
   });

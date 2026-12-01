@@ -13,7 +13,7 @@ import { setCanvasRotation } from "./spin.js";
 import { syncSpinResultClearance, wheelLayoutQuietFor } from "./viewport.js";
 import { WHEEL_WRAP_IDS, getWheelDPR, getWheelStyle } from "./wheel-constants.js";
 import { drawWheel, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
-import { applyStripWrapMetrics, buildStrip } from "./strip.js";
+import { applyStripWrapMetrics, buildStrip, syncStripSkeleton } from "./strip.js";
 import { attachWheelHover, startWheelIdle } from "./wheel-idle.js";
 
 // Roulette wheel: DOM construction — the wrap/holder/canvas/hub markup
@@ -95,10 +95,11 @@ const WHEEL_LAYOUT_READY_TIMEOUT_MS = 1500;
 const WHEEL_LAYOUT_QUIET_MS = 200;
 const WHEEL_SKELETON_MIN_MS = 450;
 
-function awaitWheelLayoutReady() {
+function awaitWheelLayoutReady(onTick) {
   return new Promise((resolve) => {
     const started = performance.now();
     const check = () => {
+      if (onTick) onTick();
       const ready = document.body.classList.contains("dock-ready")
         && wheelLayoutQuietFor() >= WHEEL_LAYOUT_QUIET_MS;
       if (ready || performance.now() - started > WHEEL_LAYOUT_READY_TIMEOUT_MS) {
@@ -126,6 +127,11 @@ export function prepIdleWheelSkeleton(cat) {
     else applyWheelWrapMetrics(wrap);
     const result = document.getElementById("spin-result");
     if (result) result.innerHTML = "";
+  } else if (stripMode) {
+    // The strip is about to be re-laid out from the current viewport (the
+    // mobile toolbar may have collapsed since it was built), so the
+    // placeholder has to start from the same numbers.
+    applyStripWrapMetrics(wrap);
   }
   wrap.classList.add("wheel-wrap--settling");
   mountWheelSettleSkeleton(wrap, {animate: !hadWheel});
@@ -145,6 +151,18 @@ export async function showIdleWheel(cat) {
   const isStale = () => seq !== idleWheelSeq;
   prepIdleWheelSkeleton(cat);
   const skeletonShownAt = wrap._wheelSkeletonShownAt || 0;
+  // Whatever sits above the strip (dock, chips, fonts) can still move after
+  // the first measurement; keep the strip's placeholder on the live numbers
+  // so the real strip does not land somewhere else when it replaces it.
+  const resyncStripSkeleton = () => {
+    if (spinMode !== "strip" || !wrap.isConnected || wrap.style.display === "none") return;
+    if (!wrap.querySelector(".wheel-settle-skeleton")) return;
+    applyStripWrapMetrics(wrap);
+    syncStripSkeleton(wrap);
+  };
+  // Also while the request is in flight: on a slow connection the placeholder
+  // can be on screen for a good while with nothing else triggering a re-measure.
+  const syncTimer = setInterval(resyncStripSkeleton, 100);
   try {
     const weighted = isWeightedMode();
     const filters = cat === RANDOM_CAT ? randomFilterQuery() : "";
@@ -161,7 +179,8 @@ export async function showIdleWheel(cat) {
     wrap.classList.remove("wheel-done");
     await nextSettledFrame();
     if (isStale()) return;
-    await awaitWheelLayoutReady();
+    resyncStripSkeleton();
+    await awaitWheelLayoutReady(resyncStripSkeleton);
     if (isStale()) return;
     if (skeletonShownAt) {
       const remaining = WHEEL_SKELETON_MIN_MS - (performance.now() - skeletonShownAt);
@@ -169,6 +188,7 @@ export async function showIdleWheel(cat) {
     }
     if (isStale()) return;
     if (!wrap.isConnected || document.getElementById("spin-wheel-wrap") !== wrap) return;
+    resyncStripSkeleton();
     wrap.classList.remove("wheel-wrap--settling");
     if (canReuseIdleWheel(wrap, cat, pool, data.wheel_weights)) {
       revealSettledWheel(wrap);
@@ -193,6 +213,8 @@ export async function showIdleWheel(cat) {
       const result = document.getElementById("spin-result");
       if (result) result.innerHTML = placeholderHtml("Под выбранные фильтры ничего не подходит — отключи один из них", "🔍");
     }
+  } finally {
+    clearInterval(syncTimer);
   }
 }
 
@@ -380,7 +402,7 @@ function mountWheelSettleSkeleton(wrap, opts) {
   const metrics = wrap._wheelMetrics;
   if (wrap.classList.contains("wheel-wrap--strip")) {
     // Sized by --strip-w/--strip-h from applyStripWrapMetrics (see spin-wheel.css).
-    skel.style.top = (wrap._stripClearance || 0) + "px";
+    syncStripSkeleton(wrap, skel);
   } else if (metrics) {
     skel.style.top = metrics.dockClearance + "px";
     const disc = skel.querySelector(".skel-wheel-disc");

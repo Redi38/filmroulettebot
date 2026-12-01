@@ -116,6 +116,38 @@ body.dock-ready .spin-controls-dock { opacity: 1; pointer-events: auto; }
   }
 }
 
+/* ---- Лента, wide screens: settings bar above the tape ----------------------
+   The other modes float the dock at the top-right, which squeezes the tape
+   or covers it when the settings are open. In the strip the dock stays in the
+   page flow instead: header + spin button on one row, and the open panel
+   unfolds below as a wrapped row of groups, pushing the tape down. */
+@media (min-width: 900px) {
+  #spin-section.spin-section--strip .spin-controls-dock {
+    position: static; top: auto; right: auto; left: auto;
+    width: min(100%, 940px); max-width: 100%; min-width: 0;
+    margin: 0 auto 12px;
+    padding: 14px 22px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; column-gap: 24px;
+    will-change: auto;
+  }
+  #spin-section.spin-section--strip .spin-controls-dock > .spin-settings-toggle {
+    grid-column: 1; grid-row: 1;
+  }
+  #spin-section.spin-section--strip .spin-controls-dock > .btn {
+    grid-column: 2; grid-row: 1; margin-top: 0;
+    padding: 12px 28px; font-size: 1.05rem; border-radius: 12px;
+  }
+  #spin-section.spin-section--strip .spin-controls-dock > .filter-panel-body {
+    grid-column: 1 / -1; grid-row: 2;
+  }
+  #spin-section.spin-section--strip .spin-controls-dock > .filter-panel-body > .filter-panel-inner {
+    flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+    gap: 16px 36px; padding-top: 14px;
+  }
+  #spin-section.spin-section--strip .spin-controls-dock .spin-section { align-self: flex-start; }
+}
+
 @container (min-width: 620px) {
   #spin-result .placeholder {
     padding: 60px 30px; font-size: 1.08rem;

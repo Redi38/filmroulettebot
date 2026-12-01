@@ -22,9 +22,18 @@ export let spinMode = loadSpinMode();
 // sound, confetti) key off this instead of comparing against one mode.
 export function isReelMode() { return spinMode !== "classic"; }
 
+// The strip keeps its settings in a bar above the tape on wide screens (see the
+// .spin-section--strip rules in spin-wheel.css), so the layout has to know which
+// mode is active. Idempotent: called on every dock render.
+function applySpinModeLayout() {
+  const section = document.getElementById("spin-section");
+  if (section) section.classList.toggle("spin-section--strip", spinMode === "strip");
+}
+
 // A dropdown (same one as the category picker) rather than a pill row: three
 // modes with emoji labels no longer fit comfortably across the narrow dock.
 export function renderSpinModeToggle(containerId) {
+  applySpinModeLayout();
   renderCatSelect(containerId, {
     options: SPIN_MODE_OPTIONS,
     value: spinMode,

@@ -54,11 +54,8 @@ function scheduleAutoWatchOpen(data, result) {
 }
 
 // The "Рандом" wheel's filters ride along only on random spins.
-// The strip draws every title as an equal card, so it never spins weighted —
-// the odds would not match what is on screen.
 function spinBody(isRandom) {
-  const weighted = spinMode !== "strip" && isWeightedMode();
-  return isRandom ? {weighted, ...randomFilterParams()} : {weighted};
+  return isRandom ? {weighted: isWeightedMode(), ...randomFilterParams()} : {weighted: isWeightedMode()};
 }
 
 let dockLocked = false;
@@ -139,7 +136,7 @@ async function doWheelSpin(cat, isRandom) {
     if (stripMode) {
       // Reuses the idle strip when the pool is unchanged, so the cards on
       // screen keep sliding instead of being rebuilt.
-      wheel.buildStrip(wheelWrapId, pool, posters, {skipEnter: true});
+      wheel.buildStrip(wheelWrapId, pool, posters, {skipEnter: true, weights});
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       await wheel.spinStripTo(wrap, winnerIndex, ms);
     } else {

@@ -66,7 +66,18 @@ function measureStrip(wrap) {
   const wrapRect = wrap.getBoundingClientRect();
   const fullW = Math.max(240, Math.min(STRIP_MAX_WIDTH, wrap.clientWidth - 8));
   const vh = document.documentElement.clientHeight || window.innerHeight;
-  const room = Math.max(0, vh - wrapRect.top - 16);
+  const dock = getDockFor(wrap);
+  const pos = dock ? getComputedStyle(dock).position : "";
+  // On wide screens the dock sits in the page flow above the strip. Opening its
+  // settings pushes the strip down (it scrolls) rather than shrinking it, so the
+  // open panel's height is left out of the room the cards are sized from.
+  let openExtra = 0;
+  if (dock && pos !== "fixed" && pos !== "absolute" && wrap.classList.contains("wheel-wrap--strip")
+      && window.matchMedia && window.matchMedia("(min-width: 900px)").matches) {
+    const body = dock.querySelector(":scope > .filter-panel-body");
+    openExtra = body ? body.offsetHeight : 0;
+  }
+  const room = Math.max(0, vh - (wrapRect.top - openExtra) - 16);
 
   const sizeFor = (viewW, clearance) => {
     const availH = room - clearance - STRIP_VERTICAL_RESERVE;
@@ -79,8 +90,6 @@ function measureStrip(wrap) {
 
   let viewW = fullW;
   let clearance = 0;
-  const dock = getDockFor(wrap);
-  const pos = dock ? getComputedStyle(dock).position : "";
   if (dock && (pos === "fixed" || pos === "absolute")) {
     const d = dock.getBoundingClientRect();
     const centerX = wrapRect.left + wrapRect.width / 2;
@@ -108,6 +117,50 @@ export function applyStripWrapMetrics(wrap) {
   wrap.style.setProperty("--strip-h", m.viewH + "px");
   wrap._stripClearance = m.clearance;
   return m;
+}
+
+// ---- weighted tape ----------------------------------------------------------
+// In "По весу" mode a title's share of the cards on the tape follows its
+// weight (the same rank weights the wheel sizes its segments with), so the
+// titles higher up the list simply show up more often. The server still picks
+// the winner by those weights; this only shapes what the viewer sees pass by.
+function buildSampler(pool, weights) {
+  const n = pool.length;
+  if (!Array.isArray(weights) || weights.length !== n) return null;
+  if (weights.every((w) => w === weights[0])) return null; // equal odds: no bias
+  const cum = [];
+  let total = 0;
+  for (const w of weights) {
+    total += Math.max(0, Number(w) || 0);
+    cum.push(total);
+  }
+  return total > 0 ? { cum, total } : null;
+}
+
+function drawWeighted(sampler, avoid) {
+  let idx = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const r = Math.random() * sampler.total;
+    let lo = 0;
+    let hi = sampler.cum.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sampler.cum[mid] > r) hi = mid; else lo = mid + 1;
+    }
+    idx = lo;
+    if (idx !== avoid) return idx; // no identical neighbours where avoidable
+  }
+  return idx;
+}
+
+function weightedRun(sampler, count, avoid) {
+  const out = [];
+  let last = avoid;
+  for (let i = 0; i < count; i++) {
+    last = drawWeighted(sampler, last);
+    out.push(last);
+  }
+  return out;
 }
 
 // ---- cards ----------------------------------------------------------------
@@ -200,7 +253,9 @@ function recycleOne(strip) {
   const lastNode = strip.nodes.pop();
   strip.ids.pop();
   if (lastNode) lastNode.remove();
-  const poolIdx = (((strip.ids[0] - 1) % n) + n) % n;
+  const poolIdx = strip.sampler
+    ? drawWeighted(strip.sampler, strip.ids[0])
+    : (((strip.ids[0] - 1) % n) + n) % n;
   const node = makeCard(strip, poolIdx);
   strip.ids.unshift(poolIdx);
   strip.nodes.unshift(node);
@@ -243,6 +298,7 @@ function startStripIdle(strip) {
 // ---- build ----------------------------------------------------------------
 
 function sameList(a, b) {
+  if (!a && !b) return true;
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
@@ -251,11 +307,13 @@ export function buildStrip(wrapId, pool, posters, opts) {
   if (!wrap) return null;
   const skipEnter = !!(opts && opts.skipEnter);
   if (posters === undefined) posters = wrap._stripPosters;
+  const weights = opts && opts.weights !== undefined ? opts.weights : wrap._stripWeights;
 
   const metrics = applyStripWrapMetrics(wrap);
   const prev = wrap._strip;
   // Same pool, same size, strip still mounted: nothing to rebuild.
   if (prev && prev.track.isConnected && sameList(prev.pool, pool)
+      && sameList(prev.weights, weights)
       && prev.viewW === metrics.viewW && prev.cardW === metrics.cardW && prev.postersOn === isWheelPostersEnabled()) {
     prev.posters = posters;
     wrap._stripPosters = posters;
@@ -269,6 +327,7 @@ export function buildStrip(wrapId, pool, posters, opts) {
   wrap.style.display = "flex";
   wrap._stripPool = pool;
   wrap._stripPosters = posters;
+  wrap._stripWeights = weights;
   wrap._stripBuilt = { viewW: metrics.viewW, cardW: metrics.cardW, clearance: metrics.clearance };
 
   const titleEl = document.createElement("div");
@@ -306,7 +365,8 @@ export function buildStrip(wrapId, pool, posters, opts) {
   wrap.appendChild(countEl);
 
   const strip = {
-    wrap, holder, track, marker, arrow, titleEl, pool, posters,
+    wrap, holder, track, marker, arrow, titleEl, pool, posters, weights,
+    sampler: buildSampler(pool, weights),
     postersOn: isWheelPostersEnabled(),
     colors: getWheelColors(),
     ...metrics,
@@ -319,9 +379,10 @@ export function buildStrip(wrapId, pool, posters, opts) {
   strip.half = half;
   const n = pool.length;
   const startAt = Math.floor(Math.random() * n);
+  const idleIds = strip.sampler ? weightedRun(strip.sampler, 2 * half + 1, -1) : null;
   const frag = document.createDocumentFragment();
   for (let i = -half; i <= half; i++) {
-    const poolIdx = (((startAt + i) % n) + n) % n;
+    const poolIdx = idleIds ? idleIds[i + half] : (((startAt + i) % n) + n) % n;
     strip.ids.push(poolIdx);
     const node = makeCard(strip, poolIdx);
     strip.nodes.push(node);
@@ -353,7 +414,7 @@ export function rebuildVisibleStrips() {
     const built = wrap._stripBuilt || {};
     if (Math.abs(m.viewW - (built.viewW || 0)) < 3 && m.cardW === built.cardW
         && m.clearance === built.clearance) continue;
-    buildStrip(id, wrap._stripPool, wrap._stripPosters, { skipEnter: true });
+    buildStrip(id, wrap._stripPool, wrap._stripPosters, { skipEnter: true, weights: wrap._stripWeights });
   }
 }
 
@@ -398,8 +459,8 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
   const fillerCount = travel - half - 1;
 
   const winnerNodeIdx = leftCount; // index in the new array
-  const left = shuffledFiller(n, leftCount, winnerIndex);
-  const filler = shuffledFiller(n, fillerCount, winnerIndex);
+  const left = strip.sampler ? weightedRun(strip.sampler, leftCount, winnerIndex) : shuffledFiller(n, leftCount, winnerIndex);
+  const filler = strip.sampler ? weightedRun(strip.sampler, fillerCount, winnerIndex) : shuffledFiller(n, fillerCount, winnerIndex);
   const prepend = [...left, winnerIndex, ...filler];
 
   const frag = document.createDocumentFragment();

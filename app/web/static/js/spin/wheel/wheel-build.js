@@ -49,6 +49,7 @@ export function resetWheelWraps() {
     wrap._strip = null;
     wrap._stripPool = null;
     wrap._stripPosters = null;
+    wrap._stripWeights = null;
     wrap._wheelSkeletonShownAt = null;
     wrap._settleToken = (wrap._settleToken || 0) + 1;
   }
@@ -175,7 +176,7 @@ export async function showIdleWheel(cat) {
       return;
     }
     if (spinMode === "strip") {
-      buildStrip("spin-wheel-wrap", pool, data.wheel_posters);
+      buildStrip("spin-wheel-wrap", pool, data.wheel_posters, {weights: data.wheel_weights});
       revealSettledWheel(wrap);
     } else {
       buildSettledWheel("spin-wheel-wrap", pool, data.wheel_weights, data.wheel_posters);

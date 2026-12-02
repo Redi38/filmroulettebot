@@ -150,48 +150,35 @@ export function syncStripSkeleton(wrap, skelEl) {
 }
 
 // ---- weighted tape ----------------------------------------------------------
-// In "По весу" mode a title's share of the cards on the tape follows its
-// weight (the same rank weights the wheel sizes its segments with), so the
-// titles higher up the list simply show up more often. The server still picks
-// the winner by those weights; this only shapes what the viewer sees pass by.
-function buildSampler(pool, weights) {
-  const n = pool.length;
-  if (!Array.isArray(weights) || weights.length !== n) return null;
-  if (weights.every((w) => w === weights[0])) return null; // equal odds: no bias
-  const cum = [];
-  let total = 0;
-  for (const w of weights) {
-    total += Math.max(0, Number(w) || 0);
-    cum.push(total);
+// In "По весу" mode the tape is laid out like the wheel's segments: every title
+// owns a run of identical cards, and the run is longer the higher the title
+// sits in the list, so the odds can be read straight off the tape. The server
+// still picks the winner by the real weights; this only shapes what the viewer
+// sees. The tape is one cyclic sequence (`seq`, heaviest titles first) of pool
+// indices; every card remembers its position in it, so the idle drift and the
+// spin simply walk along the sequence. With equal odds `seq` is just 0..n-1.
+const STRIP_BLOCK_MAX = 6; // cards in the run of the heaviest title
+
+function buildTape(n, weights) {
+  const identity = { seq: Array.from({ length: n }, (_, i) => i), start: null, count: null };
+  if (!Array.isArray(weights) || weights.length !== n) return identity;
+  const w = weights.map((x) => Math.max(0, Number(x) || 0));
+  const max = Math.max(...w);
+  if (!(max > 0) || w.every((x) => x === w[0])) return identity; // equal odds: no bias
+  const order = w.map((_, i) => i).sort((a, b) => w[b] - w[a] || a - b);
+  const seq = [];
+  const start = new Array(n);
+  const count = new Array(n);
+  for (const i of order) {
+    const c = Math.max(1, Math.min(STRIP_BLOCK_MAX, Math.round((w[i] / max) * STRIP_BLOCK_MAX)));
+    start[i] = seq.length;
+    count[i] = c;
+    for (let k = 0; k < c; k++) seq.push(i);
   }
-  return total > 0 ? { cum, total } : null;
+  return { seq, start, count };
 }
 
-function drawWeighted(sampler, avoid) {
-  let idx = 0;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const r = Math.random() * sampler.total;
-    let lo = 0;
-    let hi = sampler.cum.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (sampler.cum[mid] > r) hi = mid; else lo = mid + 1;
-    }
-    idx = lo;
-    if (idx !== avoid) return idx; // no identical neighbours where avoidable
-  }
-  return idx;
-}
-
-function weightedRun(sampler, count, avoid) {
-  const out = [];
-  let last = avoid;
-  for (let i = 0; i < count; i++) {
-    last = drawWeighted(sampler, last);
-    out.push(last);
-  }
-  return out;
-}
+const wrapPos = (p, len) => ((p % len) + len) % len;
 
 // ---- cards ----------------------------------------------------------------
 
@@ -279,15 +266,15 @@ function resetArrow(strip) {
 const STRIP_IDLE_CARDS_PER_SEC = 0.3;
 
 function recycleOne(strip) {
-  const n = strip.pool.length;
   const lastNode = strip.nodes.pop();
   strip.ids.pop();
+  strip.pos.pop();
   if (lastNode) lastNode.remove();
-  const poolIdx = strip.sampler
-    ? drawWeighted(strip.sampler, strip.ids[0])
-    : (((strip.ids[0] - 1) % n) + n) % n;
+  const p = wrapPos(strip.pos[0] - 1, strip.seq.length);
+  const poolIdx = strip.seq[p];
   const node = makeCard(strip, poolIdx);
   strip.ids.unshift(poolIdx);
+  strip.pos.unshift(p);
   strip.nodes.unshift(node);
   strip.track.prepend(node);
   if (strip.currentIdx >= 0) strip.currentIdx += 1;
@@ -332,24 +319,21 @@ function sameList(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-// The previous tape's ids around the card under the marker, 2 * half + 1 of
-// them; whatever the old tape did not reach is continued the way it is built
-// (next title in order, or a weighted draw).
+// The previous tape's sequence positions around the card under the marker,
+// 2 * half + 1 of them; whatever the old tape did not reach simply continues
+// along the sequence.
 function keptSequence(prev, strip, half) {
-  const n = strip.pool.length;
+  const len = strip.seq.length;
   const out = new Array(2 * half + 1).fill(null);
   for (let i = -half; i <= half; i++) {
     const j = prev.currentIdx + i;
-    if (j >= 0 && j < prev.ids.length) out[i + half] = prev.ids[j];
+    if (j >= 0 && j < prev.pos.length) out[i + half] = prev.pos[j];
   }
   const first = out.findIndex((v) => v != null);
   if (first < 0) return null;
-  for (let k = first - 1; k >= 0; k--) {
-    out[k] = strip.sampler ? drawWeighted(strip.sampler, out[k + 1]) : (((out[k + 1] - 1) % n) + n) % n;
-  }
+  for (let k = first - 1; k >= 0; k--) out[k] = wrapPos(out[k + 1] - 1, len);
   for (let k = first + 1; k < out.length; k++) {
-    if (out[k] != null) continue;
-    out[k] = strip.sampler ? drawWeighted(strip.sampler, out[k - 1]) : (out[k - 1] + 1) % n;
+    if (out[k] == null) out[k] = wrapPos(out[k - 1] + 1, len);
   }
   return out;
 }
@@ -419,28 +403,29 @@ export function buildStrip(wrapId, pool, posters, opts) {
 
   const strip = {
     wrap, holder, track, marker, arrow, titleEl, pool, posters, weights,
-    sampler: buildSampler(pool, weights),
+    ...(() => { const t = buildTape(pool.length, weights); return { seq: t.seq, blockStart: t.start, blockCount: t.count }; })(),
     postersOn: isWheelPostersEnabled(),
     colors: getWheelColors(),
     ...metrics,
-    ids: [], nodes: [], x: 0, currentIdx: -1,
+    ids: [], pos: [], nodes: [], x: 0, currentIdx: -1,
   };
 
-  // Idle row: the pool in order, a random title in the middle. Enough cards
-  // each side to cover the viewport plus a spare.
+  // Idle row: a walk along the tape from a random start (so the title in the
+  // middle is drawn in proportion to its weight), with enough cards each side
+  // to cover the viewport plus a spare.
   const half = Math.ceil(metrics.viewW / 2 / metrics.step) + 2;
   strip.half = half;
-  const n = pool.length;
-  const startAt = Math.floor(Math.random() * n);
-  let idleIds = strip.sampler ? weightedRun(strip.sampler, 2 * half + 1, -1) : null;
+  const len = strip.seq.length;
+  const startAt = Math.floor(Math.random() * len);
   // A rebuild caused only by a resize keeps the titles that were on the tape,
   // centred on the one under the marker, instead of drawing a new set.
   const kept = keepSequence && prev && prev.currentIdx >= 0 && sameList(prev.pool, pool)
     && sameList(prev.weights, weights) ? keptSequence(prev, strip, half) : null;
-  if (kept) idleIds = kept;
   const frag = document.createDocumentFragment();
   for (let i = -half; i <= half; i++) {
-    const poolIdx = idleIds ? idleIds[i + half] : (((startAt + i) % n) + n) % n;
+    const p = kept ? kept[i + half] : wrapPos(startAt + i, len);
+    const poolIdx = strip.seq[p];
+    strip.pos.push(p);
     strip.ids.push(poolIdx);
     const node = makeCard(strip, poolIdx);
     strip.nodes.push(node);
@@ -522,9 +507,21 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
   const fillerCount = travel - half - 1;
 
   const winnerNodeIdx = leftCount; // index in the new array
-  const left = strip.sampler ? weightedRun(strip.sampler, leftCount, winnerIndex) : shuffledFiller(n, leftCount, winnerIndex);
-  const filler = strip.sampler ? weightedRun(strip.sampler, fillerCount, winnerIndex) : shuffledFiller(n, fillerCount, winnerIndex);
-  const prepend = [...left, winnerIndex, ...filler];
+  let prepend;
+  let prependPos;
+  if (strip.blockStart) {
+    // Walk the tape: the winner lands on a random card of its own run, with
+    // the sequence continuing on both sides, so the run is what slows to a stop.
+    const len = strip.seq.length;
+    const pw = strip.blockStart[winnerIndex] + Math.floor(Math.random() * strip.blockCount[winnerIndex]);
+    prependPos = Array.from({ length: leftCount + 1 + fillerCount }, (_, k) => wrapPos(pw - leftCount + k, len));
+    prepend = prependPos.map((p) => strip.seq[p]);
+  } else {
+    const left = shuffledFiller(n, leftCount, winnerIndex);
+    const filler = shuffledFiller(n, fillerCount, winnerIndex);
+    prepend = [...left, winnerIndex, ...filler];
+    prependPos = prepend; // identity sequence: position == pool index
+  }
 
   const frag = document.createDocumentFragment();
   const newNodes = prepend.map((poolIdx) => {
@@ -534,6 +531,7 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
   });
   strip.track.prepend(frag);
   strip.ids = [...prepend, ...strip.ids];
+  strip.pos = [...prependPos, ...strip.pos];
   strip.nodes = [...newNodes, ...strip.nodes];
   strip.currentIdx += prepend.length; // indices shifted by the prepended run
   // Keep the picture still: shift by exactly the width that was added.

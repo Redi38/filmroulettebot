@@ -13,6 +13,7 @@ import { spinSpeedSeconds } from "./settings/spin-speed.js";
 import { randomFilterParams } from "./settings/random-filters.js";
 import { isWeightedMode } from "./settings/weighted-mode.js";
 import { loadWheel } from "./wheel/loader.js";
+import { reducedMotion } from "../core/motion.js";
 
 // Spin flow orchestration: classic + wheel spins, cooldown, button wiring.
 
@@ -188,7 +189,7 @@ async function swapWheelForCard(wheel, wrap, result, data) {
     announceSpinResult(data);
     result.style.opacity = "1";
   };
-  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reducedMotion();
   // View Transitions are compositor-driven the same way rAF is, and some
   // browsers hold them until the tab is visible again — exactly the kind of
   // block this function exists to avoid when the spin finished in the

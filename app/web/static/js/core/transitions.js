@@ -1,3 +1,4 @@
+import { reducedMotion } from "./motion.js";
 // Fade / slide / crossfade / View Transition helpers, plus the one global
 // listener that keeps CSS animations from stalling in a hidden tab.
 
@@ -22,10 +23,6 @@ function maxTransitionMs(el) {
     if (d > max) max = d;
   }
   return max;
-}
-
-export function reducedMotion() {
-  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
 const NAV_SLIDE_PX = 22;

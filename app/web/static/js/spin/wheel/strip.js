@@ -1,6 +1,9 @@
+import { imgSrc } from "../../core/utils.js";
 import { isWheelPostersEnabled } from "../settings/poster-toggle.js";
-import { getDockFor, pluralizeTitles } from "./wheel-build.js";
-import { WHEEL_WRAP_IDS, getWheelColors, getWheelStyle, wheelSpinState } from "./wheel-constants.js";
+import { STRIP_GAP, STRIP_PAD_Y, applyStripWrapMetrics, measureStrip } from "./strip-layout.js";
+import { buildTape, keptSequence, sameList, shuffledFiller, wrapPos } from "./strip-tape.js";
+import { WHEEL_WRAP_IDS, getWheelColors, getWheelStyle, pluralizeTitles, wheelSpinState } from "./wheel-constants.js";
+import { cancelFrame, reducedMotion, scheduleFrame } from "../../core/motion.js";
 import { playWheelStop, playWheelTick } from "./wheel-audio.js";
 
 // Horizontal roulette ("Лента"): a row of cards slides left to right under a
@@ -13,172 +16,10 @@ import { playWheelStop, playWheelTick } from "./wheel-audio.js";
 // prepends a run of filler cards plus the winner to the idle track and slides
 // back towards them — the cards already on screen never get rebuilt.
 
-const STRIP_MAX_WIDTH = 2200;
-const STRIP_MIN_CARD = 88;
-// Long and shallow: many small cards across, not a few tall ones.
-const STRIP_MAX_CARD = 170;
-const STRIP_CARDS_ACROSS = 7;
-// The title label (+ its margin) sits above the strip; the wrap reserves the
-// same amount below so the strip itself, not the pair, is what gets centred.
-const STRIP_TITLE_RESERVE = 56;
-// Room the title label above the strip and the page's bottom gap take.
-const STRIP_VERTICAL_RESERVE = 90;
-// Keep the strip this far from the fixed dock when it fits beside it, and give
-// up on sitting beside it (drop below the dock instead) under this width.
-const STRIP_DOCK_GAP = 28;
-const STRIP_MIN_BESIDE_DOCK = 340;
-const STRIP_GAP = 10;
-const STRIP_PAD_Y = 18;
 const STRIP_REDUCED_MS = 500;
 const STRIP_WINNER_HOLD_MS = 700;
 
-function prefersReducedMotion() {
-  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-}
-
-// rAF is paused in background tabs; a spin that ends there must still end.
-function scheduleFrame(cb) {
-  return document.hidden
-    ? { timeoutId: setTimeout(() => cb(performance.now()), 16) }
-    : { rafId: requestAnimationFrame(cb) };
-}
-function cancelFrame(h) {
-  if (!h) return;
-  if (h.rafId != null) cancelAnimationFrame(h.rafId);
-  if (h.timeoutId != null) clearTimeout(h.timeoutId);
-}
-
 function stripEase(t) { return 1 - Math.pow(1 - t, 4); }
-
-// ---- layout ---------------------------------------------------------------
-
-// Pure measurement (nothing here depends on the wrap's own padding), so it can
-// be called on every resize to decide whether a rebuild is needed.
-//
-// The strip is as long as the page allows and centred on the page both ways.
-// The fixed dock only matters if it would actually collide with the strip's
-// resting position: when the dock is collapsed (or the window is tall) the
-// strip simply runs under it at full length; otherwise it either narrows to
-// stay beside the dock or, if that leaves it too short, drops below the dock.
-function measureStrip(wrap) {
-  const wrapRect = wrap.getBoundingClientRect();
-  const fullW = Math.max(240, Math.min(STRIP_MAX_WIDTH, wrap.clientWidth - 8));
-  const vh = document.documentElement.clientHeight || window.innerHeight;
-  // The wrap ends where the page's own bottom padding begins; filling the
-  // window past that made the document taller than the window, so a page
-  // scrollbar showed up even though everything fitted.
-  const main = wrap.closest("main");
-  const bottomPad = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
-  const room = Math.max(0, vh - wrapRect.top - bottomPad - 2);
-
-  const sizeFor = (viewW, clearance) => {
-    const availH = room - clearance - STRIP_VERTICAL_RESERVE;
-    const byWidth = viewW / STRIP_CARDS_ACROSS;
-    const byHeight = (availH - STRIP_PAD_Y * 2) / 1.5;
-    const cardW = Math.round(Math.max(STRIP_MIN_CARD, Math.min(STRIP_MAX_CARD, byWidth, byHeight)));
-    const cardH = Math.round(cardW * 1.5);
-    return { viewW, cardW, cardH, step: cardW + STRIP_GAP, viewH: cardH + STRIP_PAD_Y * 2, clearance };
-  };
-
-  let viewW = fullW;
-  let clearance = 0;
-  const dock = getDockFor(wrap);
-  const pos = dock ? getComputedStyle(dock).position : "";
-  if (dock && (pos === "fixed" || pos === "absolute")) {
-    const d = dock.getBoundingClientRect();
-    const centerX = wrapRect.left + wrapRect.width / 2;
-    const restingTop = wrapRect.top + room / 2 - sizeFor(fullW, 0).viewH / 2;
-    const collidesAcross = centerX + fullW / 2 > d.left;
-    const collidesDown = d.bottom + 14 > restingTop;
-    if (collidesAcross && collidesDown) {
-      const safe = Math.floor((d.left - centerX - STRIP_DOCK_GAP) * 2);
-      if (safe >= STRIP_MIN_BESIDE_DOCK) viewW = Math.min(fullW, safe);
-      else clearance = Math.max(0, Math.ceil(d.bottom - wrapRect.top) + 14);
-    }
-  }
-  return { ...sizeFor(viewW, clearance), room };
-}
-
-// On a tall window the free area under the dock is big, and centring the strip
-// in it leaves the strip well below the middle of the screen. Pull it up to the
-// window's centre, but never so far that its title would touch the dock. Works
-// by growing the wrap's bottom padding (the flex column centres in what is
-// left); returns the extra padding in px. Desktop layout only.
-function stripLift(wrap, m) {
-  if (!window.matchMedia || !window.matchMedia("(min-width: 900px)").matches) return 0;
-  const vh = document.documentElement.clientHeight || window.innerHeight;
-  const top = wrap.getBoundingClientRect().top;
-  const center = top + (m.room + m.clearance) / 2;
-  const lowestAllowed = top + m.clearance + STRIP_TITLE_RESERVE + 8 + m.viewH / 2;
-  const target = Math.max(vh / 2, lowestAllowed);
-  return target < center ? Math.round(2 * (center - target)) : 0;
-}
-
-// Called for the skeleton too, so the placeholder gets the strip's box.
-export function applyStripWrapMetrics(wrap) {
-  const m = measureStrip(wrap);
-  // Fill the rest of the viewport so the flex column centres the strip on the
-  // page; the bottom reserve cancels the title above it (see the constant).
-  wrap.style.minHeight = m.room + "px";
-  wrap.style.paddingTop = m.clearance + "px";
-  const padBottom = STRIP_TITLE_RESERVE + stripLift(wrap, m);
-  wrap.style.paddingBottom = padBottom + "px";
-  wrap.style.setProperty("--strip-w", m.viewW + "px");
-  wrap.style.setProperty("--strip-h", m.viewH + "px");
-  wrap._stripClearance = m.clearance;
-  wrap._stripPadBottom = padBottom;
-  return m;
-}
-
-// The loading placeholder is an absolutely positioned overlay, so it does not
-// see the wrap's padding. Give it the wrap's content box (inset by the same
-// top clearance and bottom reserve) so its title + strip block is centred
-// exactly where the real title + strip column ends up.
-export function syncStripSkeleton(wrap, skelEl) {
-  const skel = skelEl || wrap.querySelector(".wheel-settle-skeleton");
-  if (!skel) return;
-  const top = wrap._stripClearance || 0;
-  const bottom = wrap._stripPadBottom || 0;
-  skel.style.top = top + "px";
-  skel.style.bottom = bottom + "px";
-  // On a very short window the real column (title + strip) is taller than the
-  // room measured for it and simply makes the wrap grow. The overlay can't
-  // push the wrap open by itself, so give it the same minimum height.
-  const col = skel.firstElementChild;
-  const need = col ? Math.ceil(col.offsetHeight) + top + bottom : 0;
-  if (need > (parseFloat(wrap.style.minHeight) || 0)) wrap.style.minHeight = need + "px";
-}
-
-// ---- weighted tape ----------------------------------------------------------
-// In "По весу" mode the tape is laid out like the wheel's segments: every title
-// owns a run of identical cards, and the run is longer the higher the title
-// sits in the list, so the odds can be read straight off the tape. The server
-// still picks the winner by the real weights; this only shapes what the viewer
-// sees. The tape is one cyclic sequence (`seq`, heaviest titles first) of pool
-// indices; every card remembers its position in it, so the idle drift and the
-// spin simply walk along the sequence. With equal odds `seq` is just 0..n-1.
-const STRIP_BLOCK_MAX = 6; // cards in the run of the heaviest title
-
-function buildTape(n, weights) {
-  const identity = { seq: Array.from({ length: n }, (_, i) => i), start: null, count: null };
-  if (!Array.isArray(weights) || weights.length !== n) return identity;
-  const w = weights.map((x) => Math.max(0, Number(x) || 0));
-  const max = Math.max(...w);
-  if (!(max > 0) || w.every((x) => x === w[0])) return identity; // equal odds: no bias
-  const order = w.map((_, i) => i).sort((a, b) => w[b] - w[a] || a - b);
-  const seq = [];
-  const start = new Array(n);
-  const count = new Array(n);
-  for (const i of order) {
-    const c = Math.max(1, Math.min(STRIP_BLOCK_MAX, Math.round((w[i] / max) * STRIP_BLOCK_MAX)));
-    start[i] = seq.length;
-    count[i] = c;
-    for (let k = 0; k < c; k++) seq.push(i);
-  }
-  return { seq, start, count };
-}
-
-const wrapPos = (p, len) => ((p % len) + len) % len;
 
 // ---- cards ----------------------------------------------------------------
 
@@ -195,7 +36,9 @@ function makeCard(strip, poolIdx) {
   const poster = strip.posters && strip.postersOn ? strip.posters[poolIdx] : null;
   if (poster) {
     card.classList.add("strip-card--poster");
-    card.style.backgroundImage = cssUrl(poster);
+    // Through the same-origin proxy like every other poster in the app, so it
+    // also loads where the TMDb image CDN is blocked (some DNS resolvers).
+    card.style.backgroundImage = cssUrl(imgSrc(poster));
   } else {
     card.style.setProperty("--strip-card-c", strip.colors[poolIdx % strip.colors.length]);
     const label = document.createElement("span");
@@ -290,7 +133,7 @@ export function stopStripIdle(strip) {
 
 function startStripIdle(strip) {
   stopStripIdle(strip);
-  if (strip.spun || prefersReducedMotion()) return;
+  if (strip.spun || reducedMotion()) return;
   strip.idleStopped = false;
   let last = performance.now();
   const frame = (now) => {
@@ -313,30 +156,6 @@ function startStripIdle(strip) {
 }
 
 // ---- build ----------------------------------------------------------------
-
-function sameList(a, b) {
-  if (!a && !b) return true;
-  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
-}
-
-// The previous tape's sequence positions around the card under the marker,
-// 2 * half + 1 of them; whatever the old tape did not reach simply continues
-// along the sequence.
-function keptSequence(prev, strip, half) {
-  const len = strip.seq.length;
-  const out = new Array(2 * half + 1).fill(null);
-  for (let i = -half; i <= half; i++) {
-    const j = prev.currentIdx + i;
-    if (j >= 0 && j < prev.pos.length) out[i + half] = prev.pos[j];
-  }
-  const first = out.findIndex((v) => v != null);
-  if (first < 0) return null;
-  for (let k = first - 1; k >= 0; k--) out[k] = wrapPos(out[k + 1] - 1, len);
-  for (let k = first + 1; k < out.length; k++) {
-    if (out[k] == null) out[k] = wrapPos(out[k - 1] + 1, len);
-  }
-  return out;
-}
 
 export function buildStrip(wrapId, pool, posters, opts) {
   const wrap = document.getElementById(wrapId);
@@ -468,25 +287,6 @@ export function rebuildVisibleStrips() {
 
 // ---- spin -----------------------------------------------------------------
 
-function shuffledFiller(n, count, avoid) {
-  const out = [];
-  let last = avoid;
-  while (out.length < count) {
-    const order = Array.from({ length: n }, (_, i) => i);
-    for (let i = n - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    for (const idx of order) {
-      if (n > 1 && idx === last) continue; // no identical neighbours
-      out.push(idx);
-      last = idx;
-      if (out.length === count) break;
-    }
-  }
-  return out;
-}
-
 export function spinStripTo(wrap, winnerIndex, durationMs) {
   const strip = wrap._strip;
   if (!strip) return Promise.resolve();
@@ -494,7 +294,7 @@ export function spinStripTo(wrap, winnerIndex, durationMs) {
   stopStripIdle(strip);
   strip.spun = true;
 
-  const reduced = prefersReducedMotion();
+  const reduced = reducedMotion();
   const duration = reduced ? Math.min(durationMs, STRIP_REDUCED_MS) : durationMs;
   const n = strip.pool.length;
   const half = strip.half;
@@ -588,7 +388,7 @@ export function highlightStripWinner(wrap) {
   strip.titleEl.classList.remove("wheel-current-title--win");
   void strip.titleEl.offsetWidth;
   strip.titleEl.classList.add("wheel-current-title--win");
-  return new Promise((r) => setTimeout(r, prefersReducedMotion() ? 200 : STRIP_WINNER_HOLD_MS));
+  return new Promise((r) => setTimeout(r, reducedMotion() ? 200 : STRIP_WINNER_HOLD_MS));
 }
 
 // Poster toggle: re-style the cards that are on screen in place.

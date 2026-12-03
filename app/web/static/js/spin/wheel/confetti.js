@@ -1,3 +1,4 @@
+import { reducedMotion } from "../../core/motion.js";
 // Roulette wheel: a confetti burst over the wheel when it lands on the final answer.
 
 const WHEEL_CONFETTI_COLORS = [
@@ -13,7 +14,7 @@ const NEW_YEAR_CONFETTI_COLORS = [
 export function fireWheelConfetti(wrapId) {
   const wrap = document.getElementById(wrapId);
   if (!wrap) return;
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (reducedMotion()) return;
 
   const rect = wrap.getBoundingClientRect();
   if (!rect.width || !rect.height) return;

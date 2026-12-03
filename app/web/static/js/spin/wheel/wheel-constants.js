@@ -74,3 +74,17 @@ export function getWheelDPR() {
   const raw = window.devicePixelRatio || 1;
   return Math.min(3, Math.max(2, raw));
 }
+
+// The fixed controls dock that sits beside a wheel/strip wrap, if any.
+export function getDockFor(wrap) {
+  return wrap.parentElement && wrap.parentElement.querySelector(".spin-controls-dock");
+}
+
+export function pluralizeTitles(n) {
+  const mod10 = n % 10, mod100 = n % 100;
+  let word;
+  if (mod10 === 1 && mod100 !== 11) word = "позиция";
+  else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) word = "позиции";
+  else word = "позиций";
+  return `${n} ${word}`;
+}

@@ -3,7 +3,7 @@ released/new-seasons, distinct from the roulette pick flow."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -81,7 +81,7 @@ async def api_showcase(studio: str, response: Response) -> dict:
                 seen.add(original_key)
             movies.append(m)
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
 
     own_list = {t.lower() for t in await get_items(studio)}
     for m in movies:

@@ -4,7 +4,7 @@ tracked list (see tracked.py for that)."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
@@ -42,8 +42,8 @@ async def get_series_releases(region: str = "UA", pages: int = 3) -> list[dict[s
     if cached is not None:
         return cached
 
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    horizon = (datetime.now(timezone.utc) + timedelta(days=45)).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    horizon = (datetime.now(UTC) + timedelta(days=45)).strftime("%Y-%m-%d")
     raw: list[dict[str, Any]] = []
     for page in range(1, pages + 1):
         data = await _get(

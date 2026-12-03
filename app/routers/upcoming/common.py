@@ -43,7 +43,6 @@ def _fmt_date(date_str: str) -> str:
 def _days_label(days_ago: int) -> str:
     if days_ago > 0:
         return f"{days_ago} дн. назад"
-    elif days_ago == 0:
+    if days_ago == 0:
         return "сегодня"
-    else:
-        return f"через {-days_ago} дн."
+    return f"через {-days_ago} дн."

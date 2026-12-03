@@ -2,7 +2,7 @@
 // inline undo pill that sits where the deleted row was.
 
 import { showToast } from "./toast.js";
-import { reducedMotion } from "./transitions.js";
+import { reducedMotion } from "./motion.js";
 import { escapeHtml } from "./utils.js";
 
 // Fades a row out and then collapses its height to zero, so the rows below

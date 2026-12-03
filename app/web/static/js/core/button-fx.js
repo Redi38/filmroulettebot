@@ -1,10 +1,8 @@
+import { reducedMotion } from "./motion.js";
+
 // Global button feel: a short spring press on every button (no ripple, buttons are
 // pressed constantly), plus a confetti + neon burst on the "watch online" link
 // before it redirects to the external site.
-
-function fxReducedMotion() {
-  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 const BTN_CONFETTI_COLORS = [
   "#8b7cf6", "#5b8def", "#34d399", "#f2596b",
@@ -12,7 +10,7 @@ const BTN_CONFETTI_COLORS = [
 ];
 
 function fireButtonConfetti(el) {
-  if (fxReducedMotion()) return;
+  if (reducedMotion()) return;
   if (typeof isConfettiEnabled === "function" && !isConfettiEnabled()) return;
   const rect = el.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
@@ -106,7 +104,7 @@ document.addEventListener("click", (evt) => {
   fireButtonConfetti(link);
 
   link.dataset.fxPending = "1";
-  const delay = fxReducedMotion() ? 0 : 480;
+  const delay = reducedMotion() ? 0 : 480;
   setTimeout(() => {
     const win = window.open(href, link.getAttribute("target") || "_blank", "noopener");
     if (!win) showToast("Не удалось открыть вкладку — разрешите всплывающие окна", "fail");

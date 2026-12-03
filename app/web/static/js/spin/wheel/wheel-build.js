@@ -11,27 +11,15 @@ import { getWheelHubImage } from "./hub-upload.js";
 import { WHEEL_MIN_SIZE, WHEEL_VERTICAL_RESERVE, computeDockClearance, computeWheelSize, getWheelBottomGap, nextSettledFrame, predictWheelSize } from "./layout.js";
 import { setCanvasRotation } from "./spin.js";
 import { syncSpinResultClearance, wheelLayoutQuietFor } from "./viewport.js";
-import { WHEEL_WRAP_IDS, getWheelDPR, getWheelStyle } from "./wheel-constants.js";
+import { WHEEL_WRAP_IDS, getDockFor, getWheelDPR, getWheelStyle, pluralizeTitles } from "./wheel-constants.js";
 import { drawWheel, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
-import { applyStripWrapMetrics, buildStrip, syncStripSkeleton } from "./strip.js";
+import { buildStrip } from "./strip.js";
+import { applyStripWrapMetrics, syncStripSkeleton } from "./strip-layout.js";
 import { attachWheelHover, startWheelIdle } from "./wheel-idle.js";
 
 // Roulette wheel: DOM construction — the wrap/holder/canvas/hub markup
 // and the wrap-reset / idle-preview flows around it. Canvas drawing itself
 // lives in wheel-draw.js (loaded after this file).
-
-export function getDockFor(wrap) {
-  return wrap.parentElement && wrap.parentElement.querySelector(".spin-controls-dock");
-}
-
-export function pluralizeTitles(n) {
-  const mod10 = n % 10, mod100 = n % 100;
-  let word;
-  if (mod10 === 1 && mod100 !== 11) word = "позиция";
-  else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) word = "позиции";
-  else word = "позиций";
-  return `${n} ${word}`;
-}
 
 export function resetWheelWraps() {
   for (const id of WHEEL_WRAP_IDS) {

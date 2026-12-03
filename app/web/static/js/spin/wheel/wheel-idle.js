@@ -1,5 +1,6 @@
 import { isWeightedMode } from "../settings/weighted-mode.js";
-import { setCanvasRotation, wheelPrefersReducedMotion } from "./spin.js";
+import { reducedMotion } from "../../core/motion.js";
+import { setCanvasRotation } from "./spin.js";
 import { buildWheel } from "./wheel-build.js";
 import { getWheelDPR, wheelSpinState } from "./wheel-constants.js";
 import { drawWheelSegments, getCanvasRotationDeg, restoreWheelBase, updatePointerTitle } from "./wheel-draw.js";
@@ -130,7 +131,7 @@ export function stopWheelIdle(canvas) {
 export function startWheelIdle(canvas) {
   if (!canvas) return;
   stopWheelIdle(canvas);
-  if (wheelPrefersReducedMotion()) return;
+  if (reducedMotion()) return;
 
   let last = performance.now();
   const tick = (now) => {

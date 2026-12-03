@@ -4,7 +4,7 @@ catalog rather than a free-text search."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
@@ -60,7 +60,7 @@ async def discover_by_company(
 
     query_date_field = "first_air_date" if is_series else "primary_release_date"
     response_date_field = "first_air_date" if is_series else "release_date"
-    one_year_ago = (datetime.now(timezone.utc) - timedelta(days=365)).strftime("%Y-%m-%d")
+    one_year_ago = (datetime.now(UTC) - timedelta(days=365)).strftime("%Y-%m-%d")
 
     MAX_PAGES = 5
     results: list[dict[str, Any]] = []

@@ -5,24 +5,10 @@ import { WHEEL_WRAP_IDS, getWheelDPR, wheelSpinState } from "./wheel-constants.j
 import { drawWheel, drawWheelSegments, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
 import { rebuildVisibleStrips } from "./strip.js";
 import { hideWheelHoverLabel, stopWheelIdle, wheelIdleRedraw } from "./wheel-idle.js";
+import { cancelFrame, reducedMotion, scheduleFrame } from "../../core/motion.js";
 
 const WHEEL_REDUCED_MOTION_SPIN_MS = 500;
 const WHEEL_EXTRA_SPINS = 6;
-
-function scheduleWheelFrame(cb) {
-  return document.hidden
-    ? {timeoutId: setTimeout(() => cb(performance.now()), 16)}
-    : {rafId: requestAnimationFrame(cb)};
-}
-function cancelWheelFrame(handle) {
-  if (!handle) return;
-  if (handle.rafId != null) cancelAnimationFrame(handle.rafId);
-  if (handle.timeoutId != null) clearTimeout(handle.timeoutId);
-}
-
-export function wheelPrefersReducedMotion() {
-  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-}
 
 // Friction-like deceleration: fast start, long smooth tail. Quartic ease-out
 // keeps the last ~20% of the spin slow enough to read, without the "instant
@@ -69,7 +55,7 @@ export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
     canvas.style.transition = "none";
     setCanvasRotation(canvas, startDeg);
 
-    const reduced = wheelPrefersReducedMotion();
+    const reduced = reducedMotion();
     const duration = reduced ? Math.min(durationMs, WHEEL_REDUCED_MOTION_SPIN_MS) : durationMs;
     const extraSpins = reduced ? 1 : WHEEL_EXTRA_SPINS;
     const startMod = ((startDeg % 360) + 360) % 360;
@@ -82,7 +68,7 @@ export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
     let frameHandle;
 
     const finish = () => {
-      cancelWheelFrame(frameHandle);
+      cancelFrame(frameHandle);
       setCanvasRotation(canvas, endDeg);
       updatePointerTitle(canvas, ((endDeg % 360) + 360) % 360, true, onCross);
       playWheelStop();
@@ -95,10 +81,10 @@ export function spinWheelTo(canvas, n, winnerIndex, durationMs) {
       const deg = startDeg + totalDelta * wheelSpinEase(t);
       setCanvasRotation(canvas, deg);
       updatePointerTitle(canvas, ((deg % 360) + 360) % 360, true, onCross);
-      if (t < 1) frameHandle = scheduleWheelFrame(tick);
+      if (t < 1) frameHandle = scheduleFrame(tick);
       else finish();
     };
-    frameHandle = scheduleWheelFrame(tick);
+    frameHandle = scheduleFrame(tick);
   });
 }
 
@@ -117,7 +103,7 @@ export function highlightWheelWinner(canvas, winnerIndex) {
     void titleEl.offsetWidth;
     titleEl.classList.add("wheel-current-title--win");
   }
-  const hold = wheelPrefersReducedMotion() ? 200 : WHEEL_WINNER_HOLD_MS;
+  const hold = reducedMotion() ? 200 : WHEEL_WINNER_HOLD_MS;
   return new Promise((r) => setTimeout(r, hold));
 }
 

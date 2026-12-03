@@ -53,7 +53,7 @@ app = FastAPI(title="Filmroulette Web", lifespan=_lifespan)
 # added, so a literal path (e.g. tracked_series's /api/tracked-series/add)
 # must be registered before a wildcard pattern that could also match it
 # (items's /api/{cat}/add) — otherwise the wildcard route wins and the
-# literal one 404s via _check_category rejecting "tracked-series" as an
+# literal one 404s via valid_category rejecting "tracked-series" as an
 # unknown category.
 for _router_module in (
     core,

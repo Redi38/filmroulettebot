@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
@@ -73,7 +73,7 @@ async def _get_processed_now_playing(hide_local_only: bool) -> list[dict[str, An
         return cached[0]
 
     now_playing = await get_now_playing()
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=NOW_PLAYING_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
+    cutoff = (datetime.now(UTC) - timedelta(days=NOW_PLAYING_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
     now_playing = [m for m in now_playing if m.get("release_date", "") >= cutoff]
     if hide_local_only:
         now_playing = await filter_globally_released(now_playing)
@@ -96,7 +96,7 @@ async def _get_processed_upcoming(hide_local_only: bool) -> list[dict[str, Any]]
         return cached[0]
 
     upcoming = await get_upcoming_theatrical()
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
     upcoming = [m for m in upcoming if m.get("release_date", "") >= today]
     if hide_local_only:
         upcoming = await filter_globally_released(upcoming)

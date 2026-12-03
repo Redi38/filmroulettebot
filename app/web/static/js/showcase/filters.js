@@ -1,5 +1,6 @@
 // Filter-panel widgets shared by the studio showcase, the theaters tab and
 // the series-premieres tab.
+import { reducedMotion } from "../core/motion.js";
 const COLLAPSE_MQ = "(max-width: 899px)";
 const COLLAPSE_MS = 280;
 // Panels with this class collapse on desktop too (the roulette dock and the
@@ -19,7 +20,7 @@ export function setPanelOpen(panel, head, open) {
   const inner = body && body.querySelector(":scope > .filter-panel-inner");
   head.setAttribute("aria-expanded", open ? "true" : "false");
 
-  if (!body || !inner || !isCollapsedLayout(panel) || matches("(prefers-reduced-motion: reduce)")) {
+  if (!body || !inner || !isCollapsedLayout(panel) || reducedMotion()) {
     clearTimeout(body && body._collapseTimer);
     if (body) body.style.height = "";
     panel.classList.toggle("open", open);

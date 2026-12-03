@@ -3,7 +3,7 @@ watchable, and is a release only local/regional rather than global."""
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
@@ -51,7 +51,7 @@ async def check_upcoming_released(titles: list[str]) -> dict[str, list]:
     Each entry carries "estimated": True when the heuristic was used, so
     callers can flag it as approximate rather than confirmed.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     current_year = now.year
     released: list[dict] = []
     not_yet: list[dict] = []
@@ -78,7 +78,7 @@ async def check_upcoming_released(titles: list[str]) -> dict[str, list]:
         date_to_use = digital_date_str or matched["release_date"][:10]
 
         try:
-            check_date = datetime.strptime(date_to_use, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            check_date = datetime.strptime(date_to_use, "%Y-%m-%d").replace(tzinfo=UTC)
         except ValueError:
             no_info.append(title)
             continue
@@ -102,11 +102,11 @@ async def is_digitally_released(movie_id: int, release_date: str) -> bool:
     digitally — reuses the real digital-release date from TMDb when known,
     falling back to the same "45 days after theatrical" heuristic used by
     check_upcoming_released."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     digital_date_str = await _get_digital_release_date(movie_id)
     date_to_use = (digital_date_str or release_date or "")[:10]
     try:
-        check_date = datetime.strptime(date_to_use, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        check_date = datetime.strptime(date_to_use, "%Y-%m-%d").replace(tzinfo=UTC)
     except ValueError:
         return False
     days_ago = (now - check_date).days

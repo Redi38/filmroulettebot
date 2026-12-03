@@ -46,7 +46,7 @@ async def api_tmdb_image(size: str, filename: str) -> Response:
     try:
         r = await _img_client.get(f"https://image.tmdb.org/t/p/{size}/{filename}")
     except httpx.HTTPError:
-        raise HTTPException(502, "Image upstream unavailable")
+        raise HTTPException(502, "Image upstream unavailable") from None
     if r.status_code != 200:
         raise HTTPException(404 if r.status_code == 404 else 502, "Image not available")
     return Response(

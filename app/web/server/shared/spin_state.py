@@ -6,7 +6,8 @@ from __future__ import annotations
 import random
 import time
 from collections import OrderedDict
-from typing import Hashable, NamedTuple, TypeVar
+from collections.abc import Hashable
+from typing import NamedTuple, TypeVar
 
 from fastapi import HTTPException, Request
 

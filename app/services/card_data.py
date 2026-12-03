@@ -43,7 +43,7 @@ async def _fetch_tmdb_info(category: str, title: str, is_series: bool | None = N
                 return found
             return await asyncio.wait_for(second(title), timeout=TMDB_TIMEOUT) or {}
         return await asyncio.wait_for(get_movie_info(title), timeout=TMDB_TIMEOUT) or {}
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning("resolve_card_data: TMDB timeout for %r (%s)", title, category)
         return {}
 

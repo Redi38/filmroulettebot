@@ -2,6 +2,7 @@ import { ALL_CATS } from "../core/constants.js";
 import { escapeHtml, imgSrc } from "../core/utils.js";
 import { humanizeShowcaseDate } from "../showcase/date.js";
 import { isAutoWatchEnabled } from "../spin/settings/auto-watch-toggle.js";
+import { reducedMotion } from "../core/motion.js";
 
 // Result card HTML rendering (poster, meta, actions).
 
@@ -73,9 +74,6 @@ export function renderCard(data, opts) {
 }
 
 const RATING_ANIM_MS = 1100;
-const prefersReducedMotion = typeof window !== "undefined" && typeof window.matchMedia === "function"
-  ? window.matchMedia("(prefers-reduced-motion: reduce)")
-  : {matches: false};
 
 function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 
@@ -85,7 +83,7 @@ function animateRatingValue(el) {
   const target = parseFloat(el.dataset.target);
   if (isNaN(target)) return;
   const decimals = (el.dataset.target.split(".")[1] || "").length;
-  if (prefersReducedMotion.matches) {
+  if (reducedMotion()) {
     el.textContent = target.toFixed(decimals);
     return;
   }

@@ -1,4 +1,4 @@
-import { getDockFor } from "./wheel-build.js";
+import { getDockFor } from "./wheel-constants.js";
 
 // Roulette wheel: sizing constants and pure layout math (no DOM mutation).
 

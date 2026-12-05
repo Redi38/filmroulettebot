@@ -1,21 +1,20 @@
 import { api } from "../../core/api.js";
 import { RANDOM_CAT } from "../../core/constants.js";
 import { overlay } from "../../core/menu.js";
-import { skeletonWheelHtml } from "../../core/skeleton.js";
 import { placeholderHtml } from "../../core/utils.js";
 import { hasActiveRandomFilters, randomFilterQuery } from "../settings/random-filters.js";
 import { spinMode } from "../settings/spin-mode.js";
 import { resetSpinResult } from "../settings/spin-category.js";
 import { isWeightedMode } from "../settings/weighted-mode.js";
 import { getWheelHubImage } from "./hub-upload.js";
-import { WHEEL_MIN_SIZE, WHEEL_VERTICAL_RESERVE, computeDockClearance, computeWheelSize, getWheelBottomGap, nextSettledFrame, predictWheelSize } from "./layout.js";
+import { WHEEL_MIN_SIZE, applyWheelWrapMetrics, nextSettledFrame, predictWheelSize } from "./layout.js";
 import { setCanvasRotation } from "./spin.js";
-import { syncSpinResultClearance, wheelLayoutQuietFor } from "./viewport.js";
-import { WHEEL_WRAP_IDS, getDockFor, getWheelDPR, getWheelStyle, pluralizeTitles } from "./wheel-constants.js";
+import { syncSpinResultClearance } from "./viewport.js";
+import { WHEEL_WRAP_IDS, getWheelDPR, getWheelStyle, pluralizeTitles } from "./wheel-constants.js";
 import { drawWheel, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
 import { buildStrip } from "./strip.js";
-import { applyStripWrapMetrics, syncStripSkeleton } from "./strip-layout.js";
 import { attachWheelHover, startWheelIdle } from "./wheel-idle.js";
+import { WHEEL_SKELETON_MIN_MS, awaitWheelLayoutReady, mountWheelSettleSkeleton, prepIdleWheelSkeleton, resyncStripSkeleton, revealSettledWheel } from "./wheel-skeleton.js";
 
 // Roulette wheel: DOM construction — the wrap/holder/canvas/hub markup
 // and the wrap-reset / idle-preview flows around it. Canvas drawing itself
@@ -79,53 +78,6 @@ function canReuseIdleWheel(wrap, cat, pool, weights) {
   return Math.abs(predicted - (wrap._wheelBuiltSize || 0)) < WHEEL_SETTLE_TOLERANCE_PX;
 }
 
-const WHEEL_LAYOUT_READY_TIMEOUT_MS = 1500;
-const WHEEL_LAYOUT_QUIET_MS = 200;
-const WHEEL_SKELETON_MIN_MS = 450;
-
-function awaitWheelLayoutReady(onTick) {
-  return new Promise((resolve) => {
-    const started = performance.now();
-    const check = () => {
-      if (onTick) onTick();
-      const ready = document.body.classList.contains("dock-ready")
-        && wheelLayoutQuietFor() >= WHEEL_LAYOUT_QUIET_MS;
-      if (ready || performance.now() - started > WHEEL_LAYOUT_READY_TIMEOUT_MS) {
-        resolve();
-        return;
-      }
-      requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-  });
-}
-
-export function prepIdleWheelSkeleton(cat) {
-  const wrap = document.getElementById("spin-wheel-wrap");
-  if (!wrap || wrap.querySelector(".wheel-settle-skeleton")) return;
-  const stripMode = spinMode === "strip";
-  wrap.classList.toggle("wheel-wrap--strip", stripMode);
-  const hadWheel = !!wrap.querySelector(stripMode ? ".strip-holder" : ".wheel-canvas");
-  if (!hadWheel) {
-    wrap.innerHTML = "";
-    wrap.classList.remove("wheel-done");
-    wrap.style.display = "flex";
-    if (stripMode) applyStripWrapMetrics(wrap);
-    else if (wrap._wheelMetrics) applyWheelWrapMetrics(wrap, wrap._wheelMetrics);
-    else applyWheelWrapMetrics(wrap);
-    const result = document.getElementById("spin-result");
-    if (result) result.innerHTML = "";
-  } else if (stripMode) {
-    // The strip is about to be re-laid out from the current viewport (the
-    // mobile toolbar may have collapsed since it was built), so the
-    // placeholder has to start from the same numbers.
-    applyStripWrapMetrics(wrap);
-  }
-  wrap.classList.add("wheel-wrap--settling");
-  mountWheelSettleSkeleton(wrap, {animate: !hadWheel});
-  wrap._wheelSkeletonShownAt = performance.now();
-}
-
 // Latest-call-wins: rapid filter/mode toggles fire overlapping showIdleWheel()
 // calls, each with its own query string. Without this, whichever response
 // resolves last builds the wheel — which can be the one made with the older
@@ -139,18 +91,10 @@ export async function showIdleWheel(cat) {
   const isStale = () => seq !== idleWheelSeq;
   prepIdleWheelSkeleton(cat);
   const skeletonShownAt = wrap._wheelSkeletonShownAt || 0;
-  // Whatever sits above the strip (dock, chips, fonts) can still move after
-  // the first measurement; keep the strip's placeholder on the live numbers
-  // so the real strip does not land somewhere else when it replaces it.
-  const resyncStripSkeleton = () => {
-    if (spinMode !== "strip" || !wrap.isConnected || wrap.style.display === "none") return;
-    if (!wrap.querySelector(".wheel-settle-skeleton")) return;
-    applyStripWrapMetrics(wrap);
-    syncStripSkeleton(wrap);
-  };
+  const resync = () => resyncStripSkeleton(wrap);
   // Also while the request is in flight: on a slow connection the placeholder
   // can be on screen for a good while with nothing else triggering a re-measure.
-  const syncTimer = setInterval(resyncStripSkeleton, 100);
+  const syncTimer = setInterval(resync, 100);
   try {
     const weighted = isWeightedMode();
     const filters = cat === RANDOM_CAT ? randomFilterQuery() : "";
@@ -167,8 +111,8 @@ export async function showIdleWheel(cat) {
     wrap.classList.remove("wheel-done");
     await nextSettledFrame();
     if (isStale()) return;
-    resyncStripSkeleton();
-    await awaitWheelLayoutReady(resyncStripSkeleton);
+    resync();
+    await awaitWheelLayoutReady(resync);
     if (isStale()) return;
     if (skeletonShownAt) {
       const remaining = WHEEL_SKELETON_MIN_MS - (performance.now() - skeletonShownAt);
@@ -176,7 +120,7 @@ export async function showIdleWheel(cat) {
     }
     if (isStale()) return;
     if (!wrap.isConnected || document.getElementById("spin-wheel-wrap") !== wrap) return;
-    resyncStripSkeleton();
+    resync();
     wrap.classList.remove("wheel-wrap--settling");
     if (canReuseIdleWheel(wrap, cat, pool, data.wheel_weights)) {
       revealSettledWheel(wrap);
@@ -204,42 +148,6 @@ export async function showIdleWheel(cat) {
   } finally {
     clearInterval(syncTimer);
   }
-}
-
-function applyWheelWrapMetrics(wrap, known) {
-  wrap.style.minHeight = "";
-  wrap.style.paddingTop = "";
-  wrap.style.paddingBottom = "";
-  if (known) {
-    wrap.style.paddingTop = known.dockClearance + "px";
-    wrap.style.minHeight = (known.cssSize + known.dockClearance + WHEEL_VERTICAL_RESERVE) + "px";
-    wrap._wheelMetrics = {cssSize: known.cssSize, dockClearance: known.dockClearance};
-    return wrap._wheelMetrics;
-  }
-  const dock = getDockFor(wrap);
-  const dockClearance = computeDockClearance(wrap, dock);
-  wrap.style.paddingTop = dockClearance + "px";
-
-  const top = wrap.getBoundingClientRect().top;
-  const pageBottomGap = getWheelBottomGap(wrap);
-  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-  const availableHeight = viewportHeight - top - pageBottomGap - dockClearance;
-  const availableWidth = wrap.clientWidth;
-  if (availableWidth < WHEEL_MIN_SIZE) {
-    if (wrap._wheelMetrics) {
-      wrap.style.paddingTop = wrap._wheelMetrics.dockClearance + "px";
-      wrap.style.minHeight = (wrap._wheelMetrics.cssSize + wrap._wheelMetrics.dockClearance + WHEEL_VERTICAL_RESERVE) + "px";
-      return wrap._wheelMetrics;
-    }
-    wrap.style.paddingTop = "";
-    wrap.style.minHeight = "";
-    return null;
-  }
-  const cssSize = computeWheelSize(availableWidth, availableHeight);
-  const heightBudget = Math.max(0, viewportHeight - top - pageBottomGap);
-  wrap.style.minHeight = Math.min(cssSize + dockClearance + WHEEL_VERTICAL_RESERVE, heightBudget) + "px";
-  wrap._wheelMetrics = {cssSize, dockClearance};
-  return wrap._wheelMetrics;
 }
 
 export function buildWheel(wrapId, items, weights, posters, opts) {
@@ -377,36 +285,4 @@ export function buildSettledWheel(wrapId, items, weights, posters, attempt = 0, 
   });
 
   return canvas;
-}
-
-function mountWheelSettleSkeleton(wrap, opts) {
-  if (typeof skeletonWheelHtml !== "function") return;
-  const animate = !!(opts && opts.animate);
-  const skel = document.createElement("div");
-  skel.className = "wheel-settle-skeleton";
-  skel.innerHTML = skeletonWheelHtml();
-  const group = skel.querySelector(".skel-wheel-wrap");
-  if (group && !animate) group.style.animation = "none";
-  const metrics = wrap._wheelMetrics;
-  if (wrap.classList.contains("wheel-wrap--strip")) {
-    // Sized by --strip-w/--strip-h from applyStripWrapMetrics (see spin-wheel.css).
-    syncStripSkeleton(wrap, skel);
-  } else if (metrics) {
-    skel.style.top = metrics.dockClearance + "px";
-    const disc = skel.querySelector(".skel-wheel-disc");
-    if (disc) { disc.style.width = metrics.cssSize + "px"; disc.style.height = metrics.cssSize + "px"; }
-  }
-  wrap.appendChild(skel);
-}
-
-function revealSettledWheel(wrap) {
-  wrap.classList.remove("wheel-wrap--settling");
-  const skel = wrap.querySelector(".wheel-settle-skeleton");
-  if (skel) skel.remove();
-  wrap._wheelSkeletonShownAt = null;
-  const holder = wrap.querySelector(".wheel-holder, .strip-holder");
-  if (!holder) return;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => holder.classList.remove("wheel-holder--enter", "strip-holder--enter"));
-  });
 }

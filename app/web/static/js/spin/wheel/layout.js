@@ -1,6 +1,7 @@
 import { getDockFor } from "./wheel-constants.js";
 
-// Roulette wheel: sizing constants and pure layout math (no DOM mutation).
+// Roulette wheel: sizing constants, the layout math, and applying the result to
+// the wrap (its padding and min-height).
 
 export const WHEEL_MIN_SIZE = 260;
 const WHEEL_MAX_SIZE = 1100;
@@ -77,4 +78,40 @@ export function predictWheelSize(wrap) {
   const availableHeight = viewportHeight - top - pageBottomGap - dockClearance;
   const availableWidth = wrap.clientWidth;
   return computeWheelSize(availableWidth, availableHeight);
+}
+
+export function applyWheelWrapMetrics(wrap, known) {
+  wrap.style.minHeight = "";
+  wrap.style.paddingTop = "";
+  wrap.style.paddingBottom = "";
+  if (known) {
+    wrap.style.paddingTop = known.dockClearance + "px";
+    wrap.style.minHeight = (known.cssSize + known.dockClearance + WHEEL_VERTICAL_RESERVE) + "px";
+    wrap._wheelMetrics = {cssSize: known.cssSize, dockClearance: known.dockClearance};
+    return wrap._wheelMetrics;
+  }
+  const dock = getDockFor(wrap);
+  const dockClearance = computeDockClearance(wrap, dock);
+  wrap.style.paddingTop = dockClearance + "px";
+
+  const top = wrap.getBoundingClientRect().top;
+  const pageBottomGap = getWheelBottomGap(wrap);
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const availableHeight = viewportHeight - top - pageBottomGap - dockClearance;
+  const availableWidth = wrap.clientWidth;
+  if (availableWidth < WHEEL_MIN_SIZE) {
+    if (wrap._wheelMetrics) {
+      wrap.style.paddingTop = wrap._wheelMetrics.dockClearance + "px";
+      wrap.style.minHeight = (wrap._wheelMetrics.cssSize + wrap._wheelMetrics.dockClearance + WHEEL_VERTICAL_RESERVE) + "px";
+      return wrap._wheelMetrics;
+    }
+    wrap.style.paddingTop = "";
+    wrap.style.minHeight = "";
+    return null;
+  }
+  const cssSize = computeWheelSize(availableWidth, availableHeight);
+  const heightBudget = Math.max(0, viewportHeight - top - pageBottomGap);
+  wrap.style.minHeight = Math.min(cssSize + dockClearance + WHEEL_VERTICAL_RESERVE, heightBudget) + "px";
+  wrap._wheelMetrics = {cssSize, dockClearance};
+  return wrap._wheelMetrics;
 }

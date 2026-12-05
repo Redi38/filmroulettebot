@@ -6,11 +6,11 @@
 export { syncSpinResultClearance } from "./viewport.js";
 export {
   buildWheel,
-  prepIdleWheelSkeleton,
   resetWheelWraps,
   showIdleWheel,
   updateWheelScrollLock,
 } from "./wheel-build.js";
+export { prepIdleWheelSkeleton } from "./wheel-skeleton.js";
 export { getWheelDPR, WHEEL_WRAP_IDS, wheelSpinState } from "./wheel-constants.js";
 export { animateWheelWeights, drawWheel } from "./wheel-draw.js";
 export { highlightWheelWinner, spinWheelTo } from "./spin.js";

@@ -45,6 +45,24 @@ export function showLoadError(container, err) {
 }
 
 /**
+ * Latest-call-wins for a loader. Each call takes a ticket with begin(); once a
+ * newer call has begun, the older ticket reports stale and must leave the
+ * screen alone — otherwise a slow response lands on top of whatever the person
+ * has switched to since (another category, a changed filter, the next page).
+ *
+ * @returns {{begin: () => (() => boolean)}}
+ */
+export function createLoadGuard() {
+  let latest = 0;
+  return {
+    begin() {
+      const mine = ++latest;
+      return () => mine !== latest;
+    },
+  };
+}
+
+/**
  * When a tab last loaded successfully, so a plain tab revisit can skip the
  * refetch while the data is recent (see TAB_REVISIT_STALE_MS).
  */

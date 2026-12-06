@@ -126,7 +126,7 @@ export function runViewTransition(update, vtClass) {
 // Snap anything still running to its end state the moment the tab becomes
 // visible. Infinite-iteration animations (the home marquee) are excluded —
 // finish() throws on those, and it seeks itself via currentTime instead
-// (see pauseHomeMarquee/resumeHomeMarquee in home/home.js).
+// (see pauseHomeMarquee/resumeHomeMarquee in home/marquee.js).
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || typeof document.getAnimations !== "function") return;
   for (const anim of document.getAnimations()) {

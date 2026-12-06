@@ -3,7 +3,7 @@ import { createFilterStore } from "../core/filter-store.js";
 import { skeletonShowcaseHtml } from "../core/skeleton.js";
 import { fadeIn, fadeOut } from "../core/transitions.js";
 import { ensureFilterPanel, placeholderHtml } from "../core/utils.js";
-import { beginLoad, createRevisitTracker, showLoadError, showSkeleton } from "../core/view-load.js";
+import { beginLoad, createLoadGuard, createRevisitTracker, showLoadError, showSkeleton } from "../core/view-load.js";
 import { VIEW_LOADERS, showSection } from "../core/views.js";
 import { paginationRow } from "../list/list-items.js";
 import { groupByDay } from "../showcase/date-filters.js";
@@ -35,6 +35,10 @@ const THEATERS_COLUMNS = [
 ];
 
 const theatersVisit = createRevisitTracker();
+const theatersLoads = createLoadGuard();
+// Set while a whole-tab load is in flight. A single column redrawn meanwhile
+// would leave the other one showing what the interrupted load was replacing.
+let theatersFullLoadPending = false;
 const theatersPages = {now: 1, upcoming: 1};
 const theatersFilters = createFilterStore("filmroulette_theaters_filters", {
   added: "all",
@@ -158,11 +162,13 @@ function createTheatersColumns(container) {
 export async function loadTheaters(trigger, fromNav) {
   const container = document.getElementById("theaters-container");
   if (fromNav && theatersVisit.isRecent()) return;
+  const isStale = theatersLoads.begin();
   // Past that check, a revisit of an already loaded tab means its data is stale.
   const isFreshView = fromNav || !theatersVisit.hasLoaded();
   renderTheatersFilters();
 
   if (theatersHideLocalOnly === null) await ensureTheatersSettingsLoaded();
+  if (isStale()) return;
 
   if (isFreshView) {
     showSkeleton(container, THEATERS_COLUMNS
@@ -172,15 +178,20 @@ export async function loadTheaters(trigger, fromNav) {
 
   const dataPromise = api(`/api/theaters?${theatersQuery()}`);
 
-  const singleColumnGuess = THEATERS_COLUMNS.some((c) => c.key === trigger) && !!findTheatersColumns(container);
+  const singleColumnGuess = !theatersFullLoadPending
+    && THEATERS_COLUMNS.some((c) => c.key === trigger) && !!findTheatersColumns(container);
   const containerFadeOutPromise = (singleColumnGuess || isFreshView) ? Promise.resolve() : fadeOut(container);
+  if (!singleColumnGuess) theatersFullLoadPending = true;
 
   try {
     const [data] = await Promise.all([dataPromise, containerFadeOutPromise]);
+    if (isStale()) return;
+    theatersFullLoadPending = false;
     theatersVisit.markLoaded();
 
     if (THEATERS_COLUMNS.every((c) => !data[c.itemsField].length && data[c.totalPagesField] <= 1)) {
       if (singleColumnGuess) await fadeOut(container);
+      if (isStale()) return;
       const filtered = theatersFilters.activeCount() > 0;
       container.innerHTML = placeholderHtml(
         filtered ? "Ничего не подходит под выбранные фильтры" : "Пока нет данных о прокате — загляни попозже",
@@ -196,16 +207,20 @@ export async function loadTheaters(trigger, fromNav) {
     for (const [i, column] of THEATERS_COLUMNS.entries()) {
       if (existing && trigger !== column.key) continue;
       if (existing) await fadeOut(cols[i]);
+      if (isStale()) return;
       renderTheatersColumn(cols[i], column, data);
       if (existing) fadeIn(cols[i]);
     }
     if (!existing) fadeIn(container);
   } catch (e) {
+    if (isStale()) return;
+    theatersFullLoadPending = false;
     showLoadError(container, e);
   }
 }
 
 const seriesReleasesVisit = createRevisitTracker();
+const seriesReleasesLoads = createLoadGuard();
 let seriesReleasesPage = 1;
 const seriesReleasesFilters = createFilterStore("filmroulette_series_releases_filters", {
   added: "all",
@@ -246,6 +261,7 @@ function seriesReleasesQuery() {
 export async function loadSeriesReleases(fromNav) {
   const container = document.getElementById("series-releases-container");
   if (fromNav && seriesReleasesVisit.isRecent()) return;
+  const isStale = seriesReleasesLoads.begin();
   renderSeriesReleasesFilters();
 
   const isFreshView = fromNav || !seriesReleasesVisit.hasLoaded();
@@ -254,6 +270,7 @@ export async function loadSeriesReleases(fromNav) {
 
   try {
     const [data] = await Promise.all([dataPromise, fadeOutPromise]);
+    if (isStale()) return;
     seriesReleasesVisit.markLoaded();
     container.innerHTML = "";
     const releases = data.releases || [];
@@ -285,6 +302,7 @@ export async function loadSeriesReleases(fromNav) {
     }
     fadeIn(container);
   } catch (e) {
+    if (isStale()) return;
     showLoadError(container, e);
   }
 }

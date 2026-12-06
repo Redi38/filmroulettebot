@@ -8,7 +8,7 @@ import { listCats, uiState } from "../core/state.js";
 import { showToast } from "../core/toast.js";
 import { fadeIn, fadeOut, setNavDirection } from "../core/transitions.js";
 import { debounce, escapeHtml, placeholderHtml } from "../core/utils.js";
-import { showLoadError, showSkeleton } from "../core/view-load.js";
+import { createLoadGuard, showLoadError, showSkeleton } from "../core/view-load.js";
 import { switchListCat } from "../core/views.js";
 import { createEditableRow } from "./list-row.js";
 import { loadUpcoming } from "./upcoming-list.js";
@@ -43,13 +43,12 @@ window.addEventListener("resize", debounce(() => {
   positionCatChipThumb(document.getElementById("list-cat-select"), null, false);
 }, 150));
 
-// Latest-call-wins: a slow response (Marvel/DC also fetch a featured card) must
-// not paint over the list the person has since switched to.
-let listLoadSeq = 0;
+// A slow response (Marvel/DC also fetch a featured card) must not paint over
+// the list the person has since switched to.
+const listLoads = createLoadGuard();
 
 export async function loadList(page) {
-  const seq = ++listLoadSeq;
-  const isStale = () => seq !== listLoadSeq;
+  const isStale = listLoads.begin();
   if (page) currentListPage = page;
   else currentListPage = 1;
 

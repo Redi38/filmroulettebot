@@ -1,21 +1,26 @@
 import { renderCard } from "../card/card-render.js";
 import { apiPost } from "../core/api.js";
+import { reducedMotion } from "../core/motion.js";
 import { skeletonCardHtml } from "../core/skeleton.js";
 import { isRandomSpin, uiState } from "../core/state.js";
 import { showToast } from "../core/toast.js";
 import { fadeIn, fadeOut } from "../core/transitions.js";
-import { errorHtml } from "../core/utils.js";
 import { isAutoWatchEnabled } from "./settings/auto-watch-toggle.js";
 import { isConfettiEnabled } from "./settings/confetti-toggle.js";
-import { SPIN_COOLDOWN_SECONDS, spinCooldown } from "./settings/dock-controls.js";
+import { SPIN_COOLDOWN_SECONDS } from "./settings/dock-controls.js";
 import { spinMode } from "./settings/spin-mode.js";
 import { spinSpeedSeconds } from "./settings/spin-speed.js";
 import { randomFilterParams } from "./settings/random-filters.js";
 import { isWeightedMode } from "./settings/weighted-mode.js";
+import { applySpinCooldown, handleSpinError, isSpinCoolingDown, setDockLocked } from "./spin-lock.js";
+import { spinPlan } from "./spin-plan.js";
 import { loadWheel } from "./wheel/loader.js";
-import { reducedMotion } from "../core/motion.js";
 
-// Spin flow orchestration: classic + wheel spins, cooldown, button wiring.
+// Spin flow orchestration: classic + wheel/strip spins and button wiring.
+// The cooldown and dock lock live in spin-lock.js, the "who won" maths in
+// spin-plan.js.
+
+const WHEEL_WRAP_ID = "spin-wheel-wrap";
 
 const AUTO_WATCH_OPEN_DELAY_SEC = 3;
 let autoWatchOpenInterval = null;
@@ -59,36 +64,45 @@ function spinBody(isRandom) {
   return isRandom ? {weighted: isWeightedMode(), ...randomFilterParams()} : {weighted: isWeightedMode()};
 }
 
-let dockLocked = false;
-
-function setDockLocked(locked) {
-  dockLocked = locked;
-  const dock = document.querySelector("#spin-section .spin-controls-dock");
-  if (dock) {
-    dock.querySelectorAll("button, input").forEach((el) => {
-      if (el.classList.contains("wheel-mute-btn") || el.classList.contains("spin-settings-toggle")) return;
-      el.disabled = locked;
-    });
-  }
-  applySpinButtonLockState();
+// One request for both modes; the card it returns is what the rest of the page
+// (re-roll, confirm, auto-open) works from.
+async function requestSpin(cat, isRandom) {
+  const endpoint = isRandom ? "/api/random-spin" : `/api/${cat}/spin`;
+  const data = await apiPost(endpoint, spinBody(isRandom));
+  uiState.currentCardData = data;
+  return data;
 }
 
-function applySpinButtonLockState() {
-  const cooldownActive = spinCooldown.until > Date.now();
-  const disabled = dockLocked || cooldownActive;
-  const btn = document.getElementById("spin-btn");
-  if (btn) btn.disabled = disabled;
+// Two frames: the first lays the new nodes out, the second paints them, so the
+// spin starts from what is on screen instead of from a frame that never showed.
+const nextPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+// Builds the roulette from the response and plays the spin; resolves with the
+// wheel's canvas (null for the strip) once it has stopped on the winner.
+async function playSpin(wheel, wrap, stripMode, plan) {
+  const ms = Math.round(spinSpeedSeconds * 1000);
+  if (stripMode) {
+    // Reuses the idle strip when the pool is unchanged, so the cards on
+    // screen keep sliding instead of being rebuilt.
+    wheel.buildStrip(WHEEL_WRAP_ID, plan.pool, plan.posters, {skipEnter: true, weights: plan.weights});
+    await nextPaint();
+    await wheel.spinStripTo(wrap, plan.winnerIndex, ms);
+    return null;
+  }
+  const canvas = wheel.buildWheel(WHEEL_WRAP_ID, plan.pool, plan.weights, plan.posters);
+  await nextPaint();
+  await wheel.spinWheelTo(canvas, plan.pool.length, plan.winnerIndex, ms);
+  return canvas;
 }
 
 async function doWheelSpin(cat, isRandom) {
-  if (spinCooldown.until > Date.now()) return;
+  if (isSpinCoolingDown()) return;
   cancelAutoWatchOpen();
   const wheel = await loadWheel();
   wheel.primeWheelAudio();
   const result = resultEl();
-  const wheelWrapId = "spin-wheel-wrap";
   const prevResultHtml = result.innerHTML;
-  const wrap = document.getElementById(wheelWrapId);
+  const wrap = document.getElementById(WHEEL_WRAP_ID);
   const stripMode = spinMode === "strip";
   const prevWrapHtml = wrap.innerHTML;
   const prevWrapDisplay = wrap.style.display;
@@ -98,70 +112,35 @@ async function doWheelSpin(cat, isRandom) {
   result.innerHTML = "";
   wrap.classList.remove("wheel-done");
   wrap.style.display = "flex";
-  // Mount the same metrics-aware skeleton prepIdleWheelSkeleton() uses when
-  // the tab first opens, instead of the bare skeletonWheelHtml() markup:
-  // that one sizes its disc from wrap._wheelMetrics (the JS-computed final
-  // wheel size for the current viewport), while the bare markup fell back
-  // to a CSS-only min(62vh, 82vw, 520px) guess — so the "Крутить" skeleton
-  // came out a visibly different size than the one shown on tab open.
+  // The same metrics-aware placeholder the tab shows when it first opens, so
+  // it comes out the size of the real wheel (the bare markup guesses from CSS).
   wheel.prepIdleWheelSkeleton(cat);
 
   try {
-    const endpoint = isRandom ? "/api/random-spin" : `/api/${cat}/spin`;
-    const data = await apiPost(endpoint, spinBody(isRandom));
-    uiState.currentCardData = data;
-    // prepIdleWheelSkeleton() above added wheel-wrap--settling, which hides
-    // every child but the skeleton overlay (see
-    // .wheel-wrap--settling > *:not(.wheel-settle-skeleton) in
-    // spin-wheel.css). buildWheel() below builds the real canvas but never
-    // clears that class — nothing else in this flow does either, since
-    // doWheelSpin builds the wheel directly instead of going through
-    // buildSettledWheel()/revealSettledWheel() — so the new wheel was
-    // rendered invisible and the spin played out on a blank wrap.
+    const data = await requestSpin(cat, isRandom);
+    // The placeholder above marks the wrap as settling, which hides everything
+    // but the placeholder. This flow builds the roulette itself rather than
+    // going through the idle path that lifts that, so lift it here or the
+    // spin would play out on an invisible wheel.
     wrap.classList.remove("wheel-wrap--settling");
 
-    const hasPool = !!(data.wheel_pool && data.wheel_pool.length >= 2);
-    const pool = hasPool ? data.wheel_pool : [data.original_title, data.original_title];
-    const weights = hasPool ? data.wheel_weights : undefined;
-    const posters = hasPool ? data.wheel_posters : undefined;
-    // The movies and random wheels send the winner's segment explicitly: a
-    // Marvel/DC lot is drawn as "Marvel"/"DC" while the card is for the first
-    // title of that list, so the card's title can't be looked up on the wheel.
-    let winnerIndex = (hasPool && Number.isInteger(data.wheel_winner_index))
-      ? data.wheel_winner_index
-      : pool.indexOf(data.original_title);
-    if (winnerIndex === -1) winnerIndex = 0;
+    const plan = spinPlan(data);
+    const canvas = await playSpin(wheel, wrap, stripMode, plan);
+    if (isConfettiEnabled()) wheel.fireWheelConfetti(WHEEL_WRAP_ID);
 
-    const ms = Math.round(spinSpeedSeconds * 1000);
-    let canvas = null;
-    if (stripMode) {
-      // Reuses the idle strip when the pool is unchanged, so the cards on
-      // screen keep sliding instead of being rebuilt.
-      wheel.buildStrip(wheelWrapId, pool, posters, {skipEnter: true, weights});
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      await wheel.spinStripTo(wrap, winnerIndex, ms);
-    } else {
-      canvas = wheel.buildWheel(wheelWrapId, pool, weights, posters);
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      await wheel.spinWheelTo(canvas, pool.length, winnerIndex, ms);
-    }
-    if (typeof isConfettiEnabled !== "function" || isConfettiEnabled()) {
-      wheel.fireWheelConfetti(wheelWrapId);
-    }
-
-    // Landing: pop the wheel, dim losers / glow the winner, hold, then
-    // morph the wheel into the result card (View Transitions when available).
+    // Landing: pop the roulette, dim the losers and glow the winner, hold, then
+    // morph it into the result card (View Transitions when available).
     wrap.classList.add("wheel-done");
     if (stripMode) await wheel.highlightStripWinner(wrap);
-    else await wheel.highlightWheelWinner(canvas, winnerIndex);
+    else await wheel.highlightWheelWinner(canvas, plan.winnerIndex);
     await swapWheelForCard(wheel, wrap, result, data);
     scheduleAutoWatchOpen(data, result);
   } catch (e) {
     wrap.classList.remove("wheel-wrap--settling");
     const liveStrip = stripMode && wrap._strip && wrap.contains(wrap._strip.track);
     if (liveStrip) {
-      // The idle strip is still mounted under the skeleton overlay; putting
-      // the old markup back would orphan the nodes the strip points at.
+      // The idle strip is still mounted under the placeholder; putting the old
+      // markup back would orphan the nodes the strip points at.
       const skel = wrap.querySelector(".wheel-settle-skeleton");
       if (skel) skel.remove();
     } else {
@@ -180,25 +159,27 @@ async function doWheelSpin(cat, isRandom) {
 // (see spin-wheel.css / buttons-cards.css), so the browser animates one into
 // the other. Falls back to the old fade when the API is missing.
 async function swapWheelForCard(wheel, wrap, result, data) {
-  const applyDom = () => {
+  const clearWheel = () => {
     wrap.style.display = "none";
     wrap.innerHTML = "";
     wrap.classList.remove("wheel-done");
     wheel.updateWheelScrollLock();
+  };
+  const showCard = () => {
     result.innerHTML = renderCard(data);
     announceSpinResult(data);
-    result.style.opacity = "1";
   };
-  const reduced = reducedMotion();
-  // View Transitions are compositor-driven the same way rAF is, and some
-  // browsers hold them until the tab is visible again — exactly the kind of
-  // block this function exists to avoid when the spin finished in the
-  // background. The plain fadeOut/fadeIn fallback below already tolerates a
-  // hidden tab (see nextFrame() in transitions.js), so just skip straight to it.
-  if (!reduced && !document.hidden && typeof document.startViewTransition === "function") {
+  // View Transitions are held until the tab is visible again, which is exactly
+  // the block this function exists to avoid when the spin finished in the
+  // background; the plain fade below already tolerates a hidden tab.
+  if (!reducedMotion() && !document.hidden && typeof document.startViewTransition === "function") {
     document.documentElement.classList.add("vt-spin-landing");
     try {
-      const vt = document.startViewTransition(applyDom);
+      const vt = document.startViewTransition(() => {
+        clearWheel();
+        showCard();
+        result.style.opacity = "1";
+      });
       vt.ready.catch(() => {}); // see runViewTransition in core/transitions.js
       await vt.finished;
     } catch (e) {
@@ -209,48 +190,12 @@ async function swapWheelForCard(wheel, wrap, result, data) {
     }
     return;
   }
-  wrap.style.display = "none";
-  wrap.innerHTML = "";
-  wrap.classList.remove("wheel-done");
-  wheel.updateWheelScrollLock();
+  clearWheel();
   await fadeOut(result);
-  result.innerHTML = renderCard(data);
-  announceSpinResult(data);
+  showCard();
   fadeIn(result);
 }
 
-export function handleSpinError(e, result, prevHtml) {
-  if (e.status === 429) {
-    result.innerHTML = prevHtml;
-    const m = e.message.match(/[\d.]+/);
-    applySpinCooldown(m ? parseFloat(m[0]) : SPIN_COOLDOWN_SECONDS);
-    showToast(e.message, "fail");
-  } else {
-    result.innerHTML = errorHtml(e);
-  }
-}
-
-function applySpinCooldown(seconds) {
-  const until = Date.now() + seconds * 1000;
-  if (until <= spinCooldown.until) return;
-  spinCooldown.until = until;
-  startSpinCooldownAnim(seconds);
-}
-
-function startSpinCooldownAnim(seconds) {
-  const spinBtn = document.getElementById("spin-btn");
-  clearTimeout(spinCooldown.timer);
-  if (!spinBtn) return;
-  spinBtn.disabled = true;
-  spinBtn.classList.remove("wipe");
-  spinBtn.style.setProperty("--cooldown-duration", seconds + "s");
-  void spinBtn.offsetWidth;
-  spinBtn.classList.add("cooldown-anim", "wipe");
-  spinCooldown.timer = setTimeout(() => {
-    spinBtn.classList.remove("wipe");
-    applySpinButtonLockState();
-  }, seconds * 1000);
-}
 // Tells screen readers what the spin landed on. Cleared first, then set on a
 // later tick, so landing on the same title twice in a row is announced again.
 export function announceSpinResult(data) {
@@ -265,7 +210,7 @@ export function resultEl() {
 }
 
 async function doClassicSpin(cat, isRandom) {
-  if (spinCooldown.until > Date.now()) return;
+  if (isSpinCoolingDown()) return;
   cancelAutoWatchOpen();
   const result = resultEl();
   const prevHtml = result.innerHTML;
@@ -273,9 +218,7 @@ async function doClassicSpin(cat, isRandom) {
   applySpinCooldown(SPIN_COOLDOWN_SECONDS);
   setDockLocked(true);
   try {
-    const endpoint = isRandom ? "/api/random-spin" : `/api/${cat}/spin`;
-    const data = await apiPost(endpoint, spinBody(isRandom));
-    uiState.currentCardData = data;
+    const data = await requestSpin(cat, isRandom);
     await fadeOut(result);
     result.innerHTML = renderCard(data);
     announceSpinResult(data);

@@ -181,3 +181,68 @@ img.showcase-poster.img-pending { opacity: 0; }
   .filter-panel-collapsible--always > .filter-panel-body,
   .filter-panel-collapsible--always .filter-panel-chevron { transition: none; }
 }
+
+/* ---- Filter bottom sheet (phones) ----------------------------------------
+   The studio showcase, "Афиша" and "Премьеры сериалов" panels open as a sheet
+   sliding up from the bottom instead of unfolding in the page (see
+   showcase/filter-drawer.js). The sheet is the panel's own .filter-panel-body,
+   so the filter groups are the very same elements as on desktop. */
+.filter-drawer-bar, .filter-drawer-footer, .filter-drawer-backdrop { display: none; }
+body.filter-drawer-open { overflow: hidden; }
+
+@media (max-width: 899px) {
+  .filter-drawer-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 18;
+    background: rgba(5, 3, 2, 0.6); opacity: 0; pointer-events: none;
+    transition: opacity 0.25s ease; touch-action: none;
+  }
+  .filter-drawer-backdrop.visible { opacity: 1; pointer-events: auto; }
+
+  .filter-panel-drawer.filter-panel-collapsible > .filter-panel-body {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 19;
+    display: flex; flex-direction: column;
+    height: auto; max-height: min(82dvh, 640px); overflow: hidden;
+    padding: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--card); border: 1px solid var(--border); border-bottom: 0;
+    border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+    transform: translateY(105%); visibility: hidden;
+    transition: transform 0.3s var(--ease-out), visibility 0s linear 0.3s;
+  }
+  .filter-panel-drawer.filter-panel-collapsible.open > .filter-panel-body {
+    transform: none; visibility: visible;
+    transition: transform 0.3s var(--ease-out), visibility 0s;
+  }
+  .filter-panel-drawer.filter-panel-collapsible > .filter-panel-body > .filter-panel-inner {
+    flex: 1 1 auto; min-height: 0; padding: 4px 0 16px;
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .filter-panel-drawer.open .filter-panel-chevron { transform: none; }
+
+  .filter-drawer-bar {
+    display: flex; align-items: center; flex: none;
+    position: relative; padding: 20px 0 6px; touch-action: none; cursor: grab;
+  }
+  .filter-drawer-grab {
+    position: absolute; top: 8px; left: 50%; width: 40px; height: 4px;
+    margin-left: -20px; border-radius: 999px; background: rgba(255, 255, 255, 0.22);
+  }
+  .filter-drawer-title { font-size: 1rem; font-weight: 800; color: var(--text); }
+  .filter-drawer-close {
+    margin-left: auto; width: 44px; height: 44px; margin-right: -10px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: none; border: none; border-radius: 50%; color: var(--muted); cursor: pointer;
+  }
+  .filter-drawer-close:hover { color: var(--text); }
+
+  .filter-drawer-footer {
+    display: flex; flex: none; gap: 10px;
+    padding-top: 12px; border-top: 1px solid var(--border);
+  }
+  .filter-drawer-footer .btn { flex: 1 1 0; justify-content: center; min-height: 44px; }
+  .filter-drawer-footer .filter-drawer-done { flex: 2 1 0; }
+}
+
+@media (max-width: 899px) and (prefers-reduced-motion: reduce) {
+  .filter-drawer-backdrop,
+  .filter-panel-drawer.filter-panel-collapsible > .filter-panel-body { transition: none; }
+}

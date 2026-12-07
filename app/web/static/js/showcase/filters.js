@@ -1,7 +1,10 @@
 // Filter-panel widgets shared by the studio showcase, the theaters tab and
 // the series-premieres tab.
 import { reducedMotion } from "../core/motion.js";
-const COLLAPSE_MQ = "(max-width: 899px)";
+import {
+  DRAWER_CLASS, NARROW_MQ, createDrawerChrome, isDrawerLayout, setDrawerOpen, setDrawerResetEnabled,
+} from "./filter-drawer.js";
+const COLLAPSE_MQ = NARROW_MQ;
 const COLLAPSE_MS = 280;
 // Panels with this class collapse on desktop too (the roulette dock and the
 // "Кино и сериалы" tabs); the rest only collapse on phones.
@@ -16,6 +19,11 @@ function isCollapsedLayout(panel) {
 }
 
 export function setPanelOpen(panel, head, open) {
+  // On phones the catalog panels open as a bottom sheet, not in the page flow.
+  if (isDrawerLayout(panel)) {
+    setDrawerOpen(panel, head, open);
+    return;
+  }
   const body = panel.querySelector(":scope > .filter-panel-body");
   const inner = body && body.querySelector(":scope > .filter-panel-inner");
   head.setAttribute("aria-expanded", open ? "true" : "false");
@@ -47,7 +55,7 @@ export function filterPanelBody(panel) {
   const existing = panel.querySelector(":scope > .filter-panel-body > .filter-panel-inner");
   if (existing) return existing;
 
-  panel.classList.add("filter-panel-collapsible");
+  panel.classList.add("filter-panel-collapsible", DRAWER_CLASS);
   const head = document.createElement("button");
   head.type = "button";
   head.className = "filter-panel-toggle";
@@ -63,7 +71,8 @@ export function filterPanelBody(panel) {
   body.className = "filter-panel-body";
   const inner = document.createElement("div");
   inner.className = "filter-panel-inner";
-  body.appendChild(inner);
+  const {bar, footer} = createDrawerChrome(panel, head);
+  body.append(bar, inner, footer);
   head.onclick = () => {
     const open = !panel.classList.contains("open");
     setPanelOpen(panel, head, open);
@@ -237,6 +246,13 @@ export function renderCatalogFilters(panel, {prefix, store, segments, extraToggl
     ...extraToggles,
   ]);
   setFilterPanelCount(panel, store.activeCount() + extraCount);
+  // The sheet's "Сбросить": back to the defaults of this panel's own filters
+  // (the extra toggles, like the account-wide "мировой прокат", are left alone).
+  panel._resetFilters = () => {
+    store.reset();
+    onChange();
+  };
+  setDrawerResetEnabled(panel, store.activeCount() > 0);
 }
 
 export const ADDED_OPTIONS = [["all", "Все"], ["hide", "Не добавленные"], ["only", "Уже добавленные"]];

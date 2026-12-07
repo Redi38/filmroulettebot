@@ -6,6 +6,7 @@ import { saveState, uiState } from "./state.js";
 import { reducedMotion } from "./motion.js";
 import { runViewTransition } from "./transitions.js";
 import { closeHistoryPanel } from "../history/panel.js";
+import { closeFilterDrawers } from "../showcase/filter-drawer.js";
 import { homeLoaded, loadHome } from "../home/home.js";
 import { pauseHomeMarquee, resumeHomeMarquee, syncMarqueeSize } from "../home/marquee.js";
 import { loadList, renderListCatChips } from "../list/list-items.js";
@@ -109,6 +110,7 @@ export function updateHeaderTitle() {
 }
 
 export async function showSection() {
+  closeFilterDrawers();
   closePosterInfoModal();
   closeModal();
   closeRenameModal();

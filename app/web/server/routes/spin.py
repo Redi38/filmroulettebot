@@ -21,6 +21,7 @@ import random
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.config import settings
 from app.db.database import get_items, get_items_with_ids, get_tmdb_cache, save_history, set_tmdb_cache
 
 from ..shared.bodies import MAX_RUNTIME_LIMIT, SpinBody, WheelWeightsBody
@@ -141,7 +142,7 @@ async def _lot_wheel_spin(
 ) -> dict:
     entries, weights, lot_is_series = await _filtered_entries(wheel, weighted, empty_msg, filters)
     winner = pick_random_entry(client_ip(request), wheel, entries, weights)
-    ts = await save_history(WEB_USER_ID, winner.cat, winner.title)
+    ts = await save_history(WEB_USER_ID, winner.cat, winner.title, limit=settings.WEB_HISTORY_LIMIT)
     data = await card_data(winner.cat, winner.title, ts)
     data["wheel_pool"], data["wheel_weights"], data["wheel_winner_index"], pool_entries = build_random_wheel_pool(
         entries, weights, winner
@@ -225,7 +226,7 @@ async def api_spin(request: Request, cat: str = Depends(roulette_category), body
     if not items:
         raise HTTPException(404, _EMPTY_LIST_MSG)
     title = pick_title_for_client(ip, cat, items, body.weighted)
-    ts = await save_history(WEB_USER_ID, cat, title)
+    ts = await save_history(WEB_USER_ID, cat, title, limit=settings.WEB_HISTORY_LIMIT)
     data = await card_data(cat, title, ts)
     data["wheel_pool"], data["wheel_weights"] = build_wheel_pool(items, title, body.weighted)
     data["wheel_posters"] = await resolve_wheel_posters([(cat, t, None) for t in data["wheel_pool"]])

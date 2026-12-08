@@ -76,6 +76,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Api History Export
+         * @description The whole stored history as a download, newest first. Marvel/DC lot
+         *     picks are left out unless asked for by name, like in the panel itself.
+         */
+        get: operations["api_history_export_api_history_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/history/resolve": {
         parameters: {
             query?: never;
@@ -1146,6 +1167,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                category?: string | null;
             };
             header?: never;
             path?: never;
@@ -1162,6 +1184,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_history_export_api_history_export_get: {
+        parameters: {
+            query?: {
+                format?: "csv" | "json";
+                category?: string | null;
+                tz_offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

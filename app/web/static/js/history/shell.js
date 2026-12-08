@@ -5,8 +5,16 @@ import { showToast } from "../core/toast.js";
 import { fadeIn, fadeOut, setNavDirection } from "../core/transitions.js";
 import { errorHtml } from "../core/utils.js";
 import { animatePanelHeight } from "./height-anim.js";
+import { ALL_CATEGORIES } from "./filter.js";
 import { renderHistoryList } from "./list.js";
-import { historyState } from "./state.js";
+import { HISTORY_PAGE_SIZE, historyState } from "./state.js";
+import { createHistoryToolbar } from "./toolbar.js";
+
+// Everything the web UI still stores, so the search can reach back past the
+// last few picks (the server caps it at 1000).
+const HISTORY_FETCH_LIMIT = 1000;
+// The first tab: every roulette list in one view.
+const ALL_TAB = [ALL_CATEGORIES, "Все"];
 
 // History module: panel content shell (tabs + clear button) and data loading.
 // Opened and closed by history/panel.js.
@@ -21,8 +29,10 @@ export async function loadHistory() {
     list.innerHTML = skeletonHistoryHtml();
   }
   try {
-    const data = await api("/api/history?limit=50");
-    const items = data.items.filter((e) => e.category !== "marvel" && e.category !== "dc");
+    const data = await api(`/api/history?limit=${HISTORY_FETCH_LIMIT}`);
+    // Only the roulette lists have a tab here: Marvel/DC lot picks and any
+    // category this app does not know (stale rows) are left out.
+    const items = data.items.filter((e) => e.category in CATS);
     // Same shape as before (id-less objects with stable key order from the
     // API), so a plain JSON compare is enough to tell "nothing changed in
     // the DB" apart from a real update — skip the fade/re-render dance for
@@ -48,18 +58,24 @@ function ensureHistoryShell() {
   if (historyState.tabsRendered) return;
   container.innerHTML = "";
 
+  // Tabs, search and the clear button stay put while the list scrolls under them.
+  const controls = document.createElement("div");
+  controls.className = "hist-controls";
+
   const tabs = document.createElement("div");
   tabs.className = "hist-tabs";
-  for (const [code, label] of Object.entries(CATS)) {
+  const tabEntries = [ALL_TAB, ...Object.entries(CATS)];
+  for (const [code, label] of tabEntries) {
     const btn = document.createElement("button");
     btn.className = "btn btn-primary" + (historyState.filter === code ? " active" : "");
     btn.textContent = label;
     btn.onclick = async () => {
       if (historyState.filter === code) return;
       // The new list slides in from the side the picked tab is on.
-      const codes = Object.keys(CATS);
+      const codes = tabEntries.map(([c]) => c);
       const dir = Math.sign(codes.indexOf(code) - codes.indexOf(historyState.filter));
       historyState.filter = code;
+      historyState.shown = HISTORY_PAGE_SIZE;
       [...tabs.children].forEach((c) => c.classList.toggle("active", c === btn));
       resetClearButton();
       const list = document.getElementById("history-list");
@@ -73,7 +89,8 @@ function ensureHistoryShell() {
     };
     tabs.appendChild(btn);
   }
-  container.appendChild(tabs);
+  controls.appendChild(tabs);
+  controls.appendChild(createHistoryToolbar());
 
   const clearRow = document.createElement("div");
   clearRow.className = "hist-clear-row";
@@ -84,7 +101,8 @@ function ensureHistoryShell() {
   clearBtn.disabled = true;
   clearBtn.onclick = () => handleClearClick(clearBtn);
   clearRow.appendChild(clearBtn);
-  container.appendChild(clearRow);
+  controls.appendChild(clearRow);
+  container.appendChild(controls);
 
   const list = document.createElement("div");
   list.id = "history-list";
@@ -102,11 +120,12 @@ function resetClearButton() {
   btn.classList.remove("confirming");
 }
 
-export function updateClearButtonState(hasItems) {
+export function updateClearButtonState(canClear) {
   const btn = document.getElementById("hist-clear-btn");
   if (!btn) return;
-  btn.disabled = !hasItems;
-  if (!hasItems) resetClearButton();
+  btn.disabled = !canClear;
+  btn.title = historyState.filter === ALL_CATEGORIES ? "Выберите вкладку, чтобы очистить её историю" : "";
+  if (!canClear) resetClearButton();
 }
 
 function handleClearClick(btn) {

@@ -5,6 +5,9 @@ class Settings(BaseSettings):
     TOKEN: str
     TMDB_API_KEY: str
     HISTORY_CLEAR_LIMIT: int = 10
+    # How many picks per list the web UI keeps (the bot keeps HISTORY_CLEAR_LIMIT).
+    # The history search and export are only as good as what is still stored.
+    WEB_HISTORY_LIMIT: int = 500
     DB_PATH: str = "bot_data.db"
     LOG_LEVEL: str = "INFO"
 

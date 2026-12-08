@@ -10,7 +10,7 @@ DC ?= docker compose
 .DEFAULT_GOAL := help
 
 .PHONY: help venv install install-dev up web down logs ps \
-        ci compile lint typecheck test js-syntax api-types-freshness \
+        ci compile lint typecheck test js-test js-syntax api-types-freshness \
         js-install js-build js-watch css-build css-watch clean
 
 help: ## Show this help
@@ -51,7 +51,7 @@ ps: ## Show status of the compose services
 # `js-syntax`, and `api-types-freshness` jobs -- run `make ci` for the
 # full thing, or a target below to run just one stage.
 
-ci: compile lint typecheck test js-syntax api-types-freshness ## Run every CI stage locally (compile + lint + typecheck + pytest + JS syntax + API types freshness)
+ci: compile lint typecheck test js-test js-syntax api-types-freshness ## Run every CI stage locally (compile + lint + typecheck + pytest + JS unit tests + JS syntax + API types freshness)
 
 compile: ## CI stage: byte-compile the whole project (fast syntax smoke test)
 	$(PYTHON) -m compileall -q app main.py
@@ -64,6 +64,9 @@ typecheck: ## CI stage: mypy static type checking
 
 test: ## CI stage: run the pytest suite
 	pytest -v
+
+js-test: ## CI stage: JS unit tests for the DOM-free modules (node --test, no dependencies)
+	npm run test:js
 
 js-syntax: ## CI stage: node --check every static JS file
 	find app/web/static/js -name "*.js" -not -path "*/dist/*" -print0 | xargs -0 -n1 node --check

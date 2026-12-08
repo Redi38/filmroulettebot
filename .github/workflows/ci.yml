@@ -96,6 +96,19 @@ jobs:
           npm run build:js
           node --check app/web/static/js/dist/bundle.min.js
 
+  js-tests:
+    name: JS unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Run the DOM-free modules' tests (node --test)
+        run: npm run test:js
+
   js-types:
     name: JS type check (tsc)
     runs-on: ubuntu-latest

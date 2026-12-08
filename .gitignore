@@ -2,6 +2,7 @@
 *.db
 *.db-shm
 *.db-wal
+*.pre-games-cleanup*
 *.sqlite3
 *.log
 __pycache__/

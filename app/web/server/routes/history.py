@@ -1,7 +1,11 @@
-"""Pick history: recent list, per-entry delete, and per-category clear."""
+"""Pick history: recent list, export, per-entry delete, and per-category clear."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 
 from app.db.database import (
     clear_history_category,
@@ -10,15 +14,65 @@ from app.db.database import (
     resolve_history_entry,
 )
 
+from ..shared import history_export
 from ..shared.bodies import DeleteHistoryEntryBody, ResolveBody
+from ..shared.constants import ROULETTE_CATEGORIES
 from ..shared.validation import check_category, valid_category
 
 router = APIRouter()
 
 
+MAX_HISTORY_LIMIT = 1000
+
+
+def _history_category(category: str | None) -> str | None:
+    """The optional ?category= of the history endpoints: a list that has a
+    roulette (so a history), or empty / "all" for every one of them."""
+    if not category or category == "all":
+        return None
+    check_category(category)
+    return category
+
+
 @router.get("/api/history")
-async def api_history(limit: int = 50) -> dict:
-    return {"items": await get_recent_history(limit)}
+async def api_history(
+    limit: int = Query(50, ge=1, le=MAX_HISTORY_LIMIT), category: str | None = None
+) -> dict:
+    return {"items": await get_recent_history(limit, _history_category(category))}
+
+
+_EXPORT_FORMATS = {
+    "csv": (history_export.to_csv, "text/csv; charset=utf-8"),
+    "json": (history_export.to_json, "application/json; charset=utf-8"),
+}
+
+
+@router.get("/api/history/export")
+async def api_history_export(
+    format: Literal["csv", "json"] = "csv",
+    category: str | None = None,
+    # The browser's own offset (minutes east of UTC), so the dates in the file
+    # match the ones on screen.
+    tz_offset: int = Query(0, ge=-14 * 60, le=14 * 60),
+) -> Response:
+    """The whole stored history as a download, newest first. Marvel/DC lot
+    picks are left out unless asked for by name, like in the panel itself."""
+    cat = _history_category(category)
+    # One query per list, merged: filtering the lots out of a single size-limited
+    # query could let them push real picks past the limit.
+    items = [
+        e
+        for c in ([cat] if cat else ROULETTE_CATEGORIES)
+        for e in await get_recent_history(MAX_HISTORY_LIMIT, c)
+    ]
+    items.sort(key=lambda e: e["timestamp"], reverse=True)
+    render, media_type = _EXPORT_FORMATS[format]
+    filename = f"film-roulette-history-{cat or 'all'}-{date.today().isoformat()}.{format}"
+    return Response(
+        render(items, tz_offset),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/api/history/resolve")

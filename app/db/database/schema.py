@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import logging
+import time
+from pathlib import Path
 
 import aiosqlite
+
+from app.config import settings
 
 from .connection import NOCASE_TABLES, conn
 
@@ -152,6 +156,60 @@ async def _migrate_add_added_at(db: aiosqlite.Connection, table: str) -> None:
     await db.execute(f"ALTER TABLE {table} ADD COLUMN added_at REAL")
 
 
+# Recorded in app_settings once the games clean-up has run, so it runs a single time.
+DROP_GAMES_MIGRATION_KEY = "migration_drop_games_v1"
+
+
+async def _migrate_drop_games(db: aiosqlite.Connection) -> None:
+    """One-off: remove the leftovers of an old "games" list — any table with
+    "game" in its name, and history rows filed under a games category. No
+    version of this app has a games category, so whatever is there is stale and
+    only shows up as an unknown entry in the history.
+
+    Nothing is dropped without a copy: when there is something to remove, the
+    whole database is first saved next to the original (`<db>.pre-games-cleanup`).
+    The key in app_settings makes this run once, so a table added later is never
+    touched.
+    """
+    async with db.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (DROP_GAMES_MIGRATION_KEY,)
+    ) as cur:
+        if await cur.fetchone():
+            return
+
+    async with db.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND lower(name) LIKE '%game%'"
+    ) as cur:
+        tables = [row[0] async for row in cur]
+    async with db.execute(
+        "SELECT COUNT(*) FROM history WHERE lower(category) LIKE '%game%'"
+    ) as cur:
+        row = await cur.fetchone()
+        history_rows = row[0] if row else 0
+
+    if tables or history_rows:
+        backup = _backup_path()
+        logger.info("Migration: removing games leftovers (backup: %s)…", backup)
+        # VACUUM INTO writes a consistent copy of the live database.
+        await db.execute("VACUUM INTO ?", (str(backup),))
+        for name in tables:
+            await db.execute('DROP TABLE IF EXISTS "%s"' % name.replace('"', '""'))
+        await db.execute("DELETE FROM history WHERE lower(category) LIKE '%game%'")
+        logger.info("Dropped tables %s and %d history rows.", tables or "none", history_rows)
+
+    await db.execute(
+        "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1')",
+        (DROP_GAMES_MIGRATION_KEY,),
+    )
+    await db.commit()
+
+
+def _backup_path() -> Path:
+    path = Path(f"{settings.DB_PATH}.pre-games-cleanup")
+    return path if not path.exists() else path.with_name(f"{path.name}-{int(time.time())}")
+
+
 async def init_db() -> None:
     """Create tables and run migrations."""
     async with conn() as db:
@@ -229,4 +287,6 @@ async def init_db() -> None:
             """
         )
         await db.commit()
+
+        await _migrate_drop_games(db)
     logger.info("DB initialised.")

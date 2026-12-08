@@ -27,17 +27,19 @@ async def load_history(user_id: int, category: str | None = None) -> list[dict[s
             ]
 
 
-async def get_recent_history(limit: int = 50) -> list[dict[str, Any]]:
+async def get_recent_history(limit: int = 50, category: str | None = None) -> list[dict[str, Any]]:
     """History across ALL users (no user_id filter) — used by the web UI,
     which has no login/user concept by design (personal-use, no-auth site).
     Newest first. Includes server-side resolved state (confirmed/sequel/
     deleted) so that "Подтвердить" correctly disappears for everyone once
-    any device has resolved a pick — not just the device that resolved it."""
+    any device has resolved a pick — not just the device that resolved it.
+    `category` narrows it to one list."""
+    where, params = ("WHERE category = ? ", (category, limit)) if category else ("", (limit,))
     async with conn() as db:
         async with db.execute(
             "SELECT category, title, timestamp, resolved_type, resolved_new_title "
-            "FROM history ORDER BY timestamp DESC LIMIT ?",
-            (limit,),
+            f"FROM history {where}ORDER BY timestamp DESC LIMIT ?",
+            params,
         ) as cur:
             return [
                 {
@@ -52,9 +54,15 @@ async def get_recent_history(limit: int = 50) -> list[dict[str, Any]]:
 
 
 @retry_on_lock
-async def save_history(user_id: int, category: str, title: str) -> float:
+async def save_history(
+    user_id: int, category: str, title: str, *, limit: int | None = None
+) -> float:
+    """Record a pick, first dropping this user's oldest ones so at most
+    `limit` remain (movies and cartoons share one allowance, every other list
+    has its own). `limit` defaults to HISTORY_CLEAR_LIMIT; the web UI passes its
+    own, much larger WEB_HISTORY_LIMIT."""
     film_cats = ("movies", "cartoons")
-    limit = settings.HISTORY_CLEAR_LIMIT
+    limit = settings.HISTORY_CLEAR_LIMIT if limit is None else limit
 
     async with conn() as db:
         if category in film_cats:

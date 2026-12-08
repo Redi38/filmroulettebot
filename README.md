@@ -67,7 +67,12 @@ data and the same SQLite database as the bot:
 - 📜 **History** — everything the roulette has already picked, with
   the ability to resolve or delete entries; resolved picks sync across your
   devices. It opens from the button in the lower-right corner of the
-  roulette screen.
+  roulette screen, and has tabs for each list plus "Все", a search box
+  (case-insensitive, "ё" = "е", every word has to match, a sequel is found by
+  its new title too) and a "Не подтверждены / Подтверждены" filter. The stored
+  history can be downloaded from `GET /api/history/export?format=csv|json&category=…`
+  (CSV opens in Excel or Google Sheets; `tz_offset` sets the time zone of the
+  dates). How far back it goes is `WEB_HISTORY_LIMIT`.
 - 🖼 **Posters everywhere** — they load through a same-origin proxy
   (`/api/img/…`), so they also show up on networks whose DNS blocks
   `image.tmdb.org`. A title TMDb has no poster for gets a marked "no poster"
@@ -240,7 +245,8 @@ python scripts/capture_screenshots.py spin-strip # or just the ones named
 | --- | --- | --- |
 | `TOKEN` | ✅ | Telegram bot token ([@BotFather](https://t.me/BotFather)) |
 | `TMDB_API_KEY` | ✅ | [TMDB](https://www.themoviedb.org/settings/api) API key |
-| `HISTORY_CLEAR_LIMIT` | — | Threshold for `/clear_history` (default `10`) |
+| `HISTORY_CLEAR_LIMIT` | — | How many picks per list the Telegram bot keeps (default `10`) |
+| `WEB_HISTORY_LIMIT` | — | How many picks per list the website keeps — what the history search and export can reach (default `500`; movies and cartoons share one allowance) |
 | `DB_PATH` | — | SQLite database path (default `bot_data.db`) |
 | `LOG_LEVEL` | — | Logging level (default `INFO`) |
 | `WATCH_LINK_TEMPLATE` | — | "Where to watch" link template |

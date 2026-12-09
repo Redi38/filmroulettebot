@@ -14,7 +14,7 @@ import { WHEEL_WRAP_IDS, getWheelDPR, getWheelStyle, pluralizeTitles } from "./w
 import { drawWheel, getCanvasRotationDeg, updatePointerTitle } from "./wheel-draw.js";
 import { buildStrip } from "./strip.js";
 import { attachWheelHover, startWheelIdle } from "./wheel-idle.js";
-import { WHEEL_SKELETON_MIN_MS, awaitWheelLayoutReady, mountWheelSettleSkeleton, prepIdleWheelSkeleton, resyncStripSkeleton, revealSettledWheel } from "./wheel-skeleton.js";
+import { WHEEL_SKELETON_MIN_MS, awaitWheelLayoutReady, mountWheelSettleSkeleton, prepIdleWheelSkeleton, resyncSettleSkeleton, revealSettledWheel } from "./wheel-skeleton.js";
 
 // Roulette wheel: DOM construction — the wrap/holder/canvas/hub markup
 // and the wrap-reset / idle-preview flows around it. Canvas drawing itself
@@ -91,7 +91,7 @@ export async function showIdleWheel(cat) {
   const isStale = () => seq !== idleWheelSeq;
   prepIdleWheelSkeleton(cat);
   const skeletonShownAt = wrap._wheelSkeletonShownAt || 0;
-  const resync = () => resyncStripSkeleton(wrap);
+  const resync = () => resyncSettleSkeleton(wrap);
   // Also while the request is in flight: on a slow connection the placeholder
   // can be on screen for a good while with nothing else triggering a re-measure.
   const syncTimer = setInterval(resync, 100);

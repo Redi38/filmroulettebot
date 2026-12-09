@@ -9,6 +9,7 @@ import { beginLoad, createRevisitTracker, showLoadError, showSkeleton } from "..
 import { VIEW_LOADERS, showSection } from "../core/views.js";
 import { createFilterStore } from "../core/filter-store.js";
 import { groupByDay } from "./date-filters.js";
+import { setDrawerResultCount } from "./filter-drawer.js";
 import { ADDED_OPTIONS, TYPE_OPTIONS, isGroupedByDay, renderCatalogFilters } from "./filters.js";
 import { showcaseDayGroup, showcaseGroup } from "./row.js";
 
@@ -59,6 +60,7 @@ export async function loadShowcase(fromNav) {
     return;
   }
   currentShowcaseStudio = cat;
+  setDrawerResultCount(document.getElementById("showcase-filters"), null);
   const skipFadeOut = skeletonJustInserted || (isFreshView && !showcaseContainerPainted);
   skeletonJustInserted = false;
   const fadeOutPromise = beginLoad(container, {fresh: skipFadeOut, skeleton: skeletonShowcaseHtml()});
@@ -128,6 +130,8 @@ export async function renderShowcaseContent(alreadyFadedOut) {
   const upcoming = data.upcoming.filter(commonMatches);
   const released = data.released.filter(commonMatches);
   const newSeasons = (data.new_seasons || []).filter(commonMatches);
+  setDrawerResultCount(document.getElementById("showcase-filters"),
+    upcoming.length + released.length + newSeasons.length);
 
   // A filter-change call (see filters.js) has to fade the container itself,
   // since nothing else is in flight to run the fade alongside — only skip

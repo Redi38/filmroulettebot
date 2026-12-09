@@ -34,20 +34,46 @@ function makeCard(strip, poolIdx) {
   card.style.width = strip.cardW + "px";
   card.style.height = strip.cardH + "px";
   const poster = strip.posters && strip.postersOn ? strip.posters[poolIdx] : null;
-  if (poster) {
+  // Through the same-origin proxy like every other poster in the app, so it
+  // also loads where the TMDb image CDN is blocked (some DNS resolvers).
+  const src = poster ? imgSrc(poster) : null;
+  if (src && !strip.failedPosters.has(src)) {
     card.classList.add("strip-card--poster");
-    // Through the same-origin proxy like every other poster in the app, so it
-    // also loads where the TMDb image CDN is blocked (some DNS resolvers).
-    card.style.backgroundImage = cssUrl(imgSrc(poster));
+    card.style.backgroundImage = cssUrl(src);
+    // A CSS background fails silently, leaving a blank card.
+    posterLoads(strip, src).then((ok) => {
+      if (!ok) showTitleCard(strip, card, poolIdx);
+    });
   } else {
-    card.style.setProperty("--strip-card-c", strip.colors[poolIdx % strip.colors.length]);
-    const label = document.createElement("span");
-    label.className = "strip-card-title";
-    label.style.fontSize = Math.max(12.8, strip.cardW * 0.095) + "px";
-    label.textContent = strip.pool[poolIdx];
-    card.appendChild(label);
+    showTitleCard(strip, card, poolIdx);
   }
   return card;
+}
+
+function showTitleCard(strip, card, poolIdx) {
+  card.classList.remove("strip-card--poster");
+  card.style.backgroundImage = "";
+  card.style.setProperty("--strip-card-c", strip.colors[poolIdx % strip.colors.length]);
+  const label = document.createElement("span");
+  label.className = "strip-card-title";
+  label.style.fontSize = Math.max(12.8, strip.cardW * 0.095) + "px";
+  label.textContent = strip.pool[poolIdx];
+  card.appendChild(label);
+}
+
+// One probe per URL for the lifetime of a strip; a rebuilt strip tries again.
+function posterLoads(strip, src) {
+  let probe = strip.posterProbes.get(src);
+  if (!probe) {
+    probe = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => { strip.failedPosters.add(src); resolve(false); };
+      img.src = src;
+    });
+    strip.posterProbes.set(src, probe);
+  }
+  return probe;
 }
 
 // x such that card `index` is centred under the marker.
@@ -225,6 +251,7 @@ export function buildStrip(wrapId, pool, posters, opts) {
     ...(() => { const t = buildTape(pool.length, weights); return { seq: t.seq, blockStart: t.start, blockCount: t.count }; })(),
     postersOn: isWheelPostersEnabled(),
     colors: getWheelColors(),
+    posterProbes: new Map(), failedPosters: new Set(),
     ...metrics,
     ids: [], pos: [], nodes: [], x: 0, currentIdx: -1,
   };

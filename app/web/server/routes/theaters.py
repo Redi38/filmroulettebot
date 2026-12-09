@@ -193,9 +193,11 @@ async def api_theaters(
         "now_playing": now_playing_items,
         "now_playing_page": now_playing_page,
         "now_playing_total_pages": now_playing_total_pages,
+        "now_playing_total": len(now_playing),
         "upcoming": upcoming_items,
         "upcoming_page": upcoming_page,
         "upcoming_total_pages": upcoming_total_pages,
+        "upcoming_total": len(upcoming),
     }
 
 
@@ -241,7 +243,7 @@ async def api_series_releases(
         releases = [m for m in releases if m.get("airing_now")]
 
     items, page, total_pages = paginate(_ordered(releases, order), page, THEATERS_PAGE_SIZE)
-    return {"releases": items, "page": page, "total_pages": total_pages}
+    return {"releases": items, "page": page, "total_pages": total_pages, "total": len(releases)}
 
 
 @router.post("/api/skip")

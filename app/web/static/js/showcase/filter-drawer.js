@@ -54,6 +54,12 @@ export function createDrawerChrome(panel, head) {
   return {bar, footer};
 }
 
+/** "Показать 14"; plain "Показать" while the total isn't known (null). */
+export function setDrawerResultCount(panel, count) {
+  const btn = panel && panel.querySelector(".filter-drawer-done");
+  if (btn) btn.textContent = count == null ? "Показать" : `Показать ${count}`;
+}
+
 /** "Сбросить" is only useful while something is filtered. */
 export function setDrawerResetEnabled(panel, enabled) {
   const btn = panel.querySelector(".filter-drawer-reset");

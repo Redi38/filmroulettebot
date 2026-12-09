@@ -55,14 +55,26 @@ export function prepIdleWheelSkeleton(cat) {
   wrap._wheelSkeletonShownAt = performance.now();
 }
 
-// Whatever sits above the strip (dock, chips, fonts) can still move after the
-// first measurement; keep its placeholder on the live numbers so the real strip
-// does not land somewhere else when it replaces it.
-export function resyncStripSkeleton(wrap) {
-  if (spinMode !== "strip" || !wrap.isConnected || wrap.style.display === "none") return;
-  if (!wrap.querySelector(".wheel-settle-skeleton")) return;
-  applyStripWrapMetrics(wrap);
-  syncStripSkeleton(wrap);
+// Whatever sits above the wheel or strip (dock, chips, fonts) can still move
+// after the first measurement; keep the placeholder on the live numbers so the
+// real thing does not land at another size or place when it replaces it.
+export function resyncSettleSkeleton(wrap) {
+  if (!wrap.isConnected || wrap.style.display === "none") return;
+  const skel = wrap.querySelector(".wheel-settle-skeleton");
+  if (!skel) return;
+  if (spinMode === "strip") {
+    applyStripWrapMetrics(wrap);
+    syncStripSkeleton(wrap);
+    return;
+  }
+  const metrics = applyWheelWrapMetrics(wrap);
+  if (metrics) sizeWheelSkeleton(skel, metrics);
+}
+
+function sizeWheelSkeleton(skel, metrics) {
+  skel.style.top = metrics.dockClearance + "px";
+  const disc = skel.querySelector(".skel-wheel-disc");
+  if (disc) { disc.style.width = metrics.cssSize + "px"; disc.style.height = metrics.cssSize + "px"; }
 }
 
 export function mountWheelSettleSkeleton(wrap, opts) {
@@ -78,9 +90,7 @@ export function mountWheelSettleSkeleton(wrap, opts) {
     // Sized by --strip-w/--strip-h from applyStripWrapMetrics (see spin-wheel.css).
     syncStripSkeleton(wrap, skel);
   } else if (metrics) {
-    skel.style.top = metrics.dockClearance + "px";
-    const disc = skel.querySelector(".skel-wheel-disc");
-    if (disc) { disc.style.width = metrics.cssSize + "px"; disc.style.height = metrics.cssSize + "px"; }
+    sizeWheelSkeleton(skel, metrics);
   }
   wrap.appendChild(skel);
 }

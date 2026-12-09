@@ -165,6 +165,12 @@ body.dock-ready .spin-controls-dock { opacity: 1; pointer-events: auto; }
     border-left: 1px solid var(--border);
   }
   #spin-section.spin-section--strip .spin-controls-dock .spin-section { align-self: start; }
+  /* The speed field has no caption, so at the top of its column it sat level
+     with the captions. Pushed down by one caption plus its gap and 3px (.spin-caption,
+     .spin-section) it lines up with the Эффекты buttons (Конфетти / Неон). */
+  #spin-section.spin-section--strip .spin-controls-dock .filter-panel-inner > [id$="-spin-speed"] {
+    margin-top: calc(0.8rem * 1.2 + 6px + 3px);
+  }
   #spin-section.spin-section--strip .spin-controls-dock .showcase-filter-btn { font-size: 0.95rem; }
   /* The body scrolls sideways, which would clip an absolutely positioned
      dropdown; fixed ones escape it (cat-select.js sets their coordinates). */

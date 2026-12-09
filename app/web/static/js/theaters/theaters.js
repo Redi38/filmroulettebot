@@ -7,6 +7,7 @@ import { beginLoad, createLoadGuard, createRevisitTracker, showLoadError, showSk
 import { VIEW_LOADERS, showSection } from "../core/views.js";
 import { paginationRow } from "../list/list-items.js";
 import { groupByDay } from "../showcase/date-filters.js";
+import { setDrawerResultCount } from "../showcase/filter-drawer.js";
 import { ADDED_OPTIONS, DIGITAL_OPTIONS, SERIES_STATUS_OPTIONS, isGroupedByDay, renderCatalogFilters } from "../showcase/filters.js";
 import { showcaseDayGroup, showcaseGroup, showcaseRow } from "../showcase/row.js";
 
@@ -176,6 +177,8 @@ export async function loadTheaters(trigger, fromNav) {
       .join(""));
   }
 
+  const panel = document.getElementById("theaters-filters");
+  setDrawerResultCount(panel, null);
   const dataPromise = api(`/api/theaters?${theatersQuery()}`);
 
   const singleColumnGuess = !theatersFullLoadPending
@@ -188,6 +191,7 @@ export async function loadTheaters(trigger, fromNav) {
     if (isStale()) return;
     theatersFullLoadPending = false;
     theatersVisit.markLoaded();
+    setDrawerResultCount(panel, data.now_playing_total + data.upcoming_total);
 
     if (THEATERS_COLUMNS.every((c) => !data[c.itemsField].length && data[c.totalPagesField] <= 1)) {
       if (singleColumnGuess) await fadeOut(container);
@@ -266,12 +270,15 @@ export async function loadSeriesReleases(fromNav) {
 
   const isFreshView = fromNav || !seriesReleasesVisit.hasLoaded();
   const fadeOutPromise = beginLoad(container, {fresh: isFreshView, skeleton: skeletonShowcaseHtml()});
+  const panel = document.getElementById("series-releases-filters");
+  setDrawerResultCount(panel, null);
   const dataPromise = api(`/api/series-releases?${seriesReleasesQuery()}`);
 
   try {
     const [data] = await Promise.all([dataPromise, fadeOutPromise]);
     if (isStale()) return;
     seriesReleasesVisit.markLoaded();
+    setDrawerResultCount(panel, data.total);
     container.innerHTML = "";
     const releases = data.releases || [];
 

@@ -11,16 +11,17 @@ from aiogram import Router
 from aiogram.types import InlineKeyboardMarkup
 
 from app.db.database import get_upcoming_movies
+from app.inmem import BoundedDict
 from app.keyboards import DELETE_PAGE_SIZE, pagination_row, upcoming_menu_kb
 from app.utils import render_paginated_list
 
 logger = logging.getLogger(__name__)
 router = Router()
 
-_up_sel_title: dict[int, str] = {}
-_check_cache: dict[int, list[dict[str, Any]]] = {}
+_up_sel_title: BoundedDict[int, str] = BoundedDict()
+_check_cache: BoundedDict[int, list[dict[str, Any]]] = BoundedDict()
 
-_last_check_at: dict[int, float] = {}
+_last_check_at: BoundedDict[int, float] = BoundedDict()
 CHECK_COOLDOWN = 60  # seconds
 
 

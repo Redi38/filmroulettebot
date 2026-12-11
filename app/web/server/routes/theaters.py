@@ -5,7 +5,6 @@ settings used here (e.g. the local-only filter) live in settings.py."""
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -20,6 +19,7 @@ from app.db.database import (
     get_upcoming_movies,
     remove_skipped,
 )
+from app.inmem import TTLCache
 from app.services.tmdb import (
     filter_globally_released,
     get_now_playing,
@@ -63,14 +63,15 @@ def _ordered(items: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
     return sorted(items, key=lambda m: (not m.get("release_date"), m.get("release_date") or ""))
 
 _PROCESSED_CACHE_TTL = 300
-_processed_cache: dict[str, tuple[list[dict[str, Any]], float]] = {}
+# Keys are "now_playing:<bool>" / "upcoming:<bool>", so a handful at most.
+_processed_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(ttl=_PROCESSED_CACHE_TTL, max_entries=16)
 
 
 async def _get_processed_now_playing(hide_local_only: bool) -> list[dict[str, Any]]:
     key = f"now_playing:{hide_local_only}"
     cached = _processed_cache.get(key)
-    if cached is not None and time.monotonic() - cached[1] < _PROCESSED_CACHE_TTL:
-        return cached[0]
+    if cached is not None:
+        return cached
 
     now_playing = await get_now_playing()
     cutoff = (datetime.now(UTC) - timedelta(days=NOW_PLAYING_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
@@ -85,15 +86,15 @@ async def _get_processed_now_playing(hide_local_only: bool) -> list[dict[str, An
     for m, flag in zip(with_id, digitally_released):
         m["digitally_released"] = flag
 
-    _processed_cache[key] = (now_playing, time.monotonic())
+    _processed_cache.set(key, now_playing)
     return now_playing
 
 
 async def _get_processed_upcoming(hide_local_only: bool) -> list[dict[str, Any]]:
     key = f"upcoming:{hide_local_only}"
     cached = _processed_cache.get(key)
-    if cached is not None and time.monotonic() - cached[1] < _PROCESSED_CACHE_TTL:
-        return cached[0]
+    if cached is not None:
+        return cached
 
     upcoming = await get_upcoming_theatrical()
     today = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -101,7 +102,7 @@ async def _get_processed_upcoming(hide_local_only: bool) -> list[dict[str, Any]]
     if hide_local_only:
         upcoming = await filter_globally_released(upcoming)
 
-    _processed_cache[key] = (upcoming, time.monotonic())
+    _processed_cache.set(key, upcoming)
     return upcoming
 
 

@@ -1,45 +1,22 @@
 """In-memory per-client spin state: cooldown timestamps and last-picked
-titles, plus the bounded dict they're stored in so long-running processes
+titles, kept in bounded dicts (app/inmem.py) so a long-running process
 can't grow this state without bound."""
 from __future__ import annotations
 
 import random
 import time
-from collections import OrderedDict
-from collections.abc import Hashable
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple
 
 from fastapi import HTTPException, Request
 
 from app.config import settings
+from app.inmem import BoundedDict
 from app.services.titles import pick_title, pick_title_weighted, title_weights
 
 from .constants import CATEGORY_SHORT, RANDOM_WHEEL_POOL_SIZE, SPIN_COOLDOWN, WHEEL_POOL_SIZE
 
-_SPIN_STATE_MAX_ENTRIES = 5000
-
-_KT = TypeVar("_KT", bound=Hashable)
-_VT = TypeVar("_VT")
-
-
-class _BoundedDict(OrderedDict[_KT, _VT]):
-    """OrderedDict that evicts the oldest entry once it exceeds max_entries.
-    Used instead of a plain dict for per-client in-memory state so it can't
-    grow without bound over the lifetime of a long-running process."""
-
-    def __init__(self, max_entries: int = _SPIN_STATE_MAX_ENTRIES) -> None:
-        super().__init__()
-        self._max_entries = max_entries
-
-    def __setitem__(self, key: _KT, value: _VT) -> None:
-        super().__setitem__(key, value)
-        self.move_to_end(key)
-        while len(self) > self._max_entries:
-            self.popitem(last=False)
-
-
-_last_spin_at: _BoundedDict[str, float] = _BoundedDict()
-_last_spin_title: _BoundedDict[tuple[str, str], str] = _BoundedDict()
+_last_spin_at: BoundedDict[str, float] = BoundedDict()
+_last_spin_title: BoundedDict[tuple[str, str], str] = BoundedDict()
 
 
 def check_spin_cooldown(client_ip: str) -> None:

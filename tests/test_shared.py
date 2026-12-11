@@ -8,9 +8,9 @@ import time
 import pytest
 from fastapi import HTTPException
 
+from app.inmem import DEFAULT_MAX_ENTRIES
 from app.web.server.shared.constants import CATEGORIES, ROULETTE_CATEGORIES, SPIN_COOLDOWN
 from app.web.server.shared.spin_state import (
-    _BoundedDict,
     _last_spin_at,
     build_random_wheel_pool,
     build_wheel_pool,
@@ -21,38 +21,6 @@ from app.web.server.shared.spin_state import (
     random_pool_weights,
 )
 from app.web.server.shared.validation import check_category
-
-# --- _BoundedDict ------------------------------------------------------
-
-def test_bounded_dict_evicts_oldest_entry_beyond_capacity():
-    d: _BoundedDict = _BoundedDict(max_entries=3)
-    d["a"] = 1
-    d["b"] = 2
-    d["c"] = 3
-    d["d"] = 4  # over capacity -> "a" (oldest) is evicted
-    assert list(d.keys()) == ["b", "c", "d"]
-    assert "a" not in d
-
-
-def test_bounded_dict_re_setting_a_key_moves_it_to_the_end():
-    d: _BoundedDict = _BoundedDict(max_entries=3)
-    d["a"] = 1
-    d["b"] = 2
-    d["c"] = 3
-    d["a"] = 10  # touching "a" again should protect it from eviction
-    d["d"] = 4  # "b" is now the oldest, gets evicted instead of "a"
-    assert list(d.keys()) == ["c", "a", "d"]
-    assert d["a"] == 10
-
-
-def test_bounded_dict_never_exceeds_max_entries_under_many_inserts():
-    d: _BoundedDict = _BoundedDict(max_entries=10)
-    for i in range(1000):
-        d[f"key-{i}"] = i
-    assert len(d) == 10
-    # only the most recent 10 keys should have survived
-    assert list(d.keys()) == [f"key-{i}" for i in range(990, 1000)]
-
 
 # --- check_category -----------------------------------------------------
 
@@ -96,14 +64,12 @@ def test_spin_cooldown_state_is_bounded(monkeypatch):
     # Regression guard for the unbounded-growth issue: hammering the
     # cooldown check with many distinct client IPs must not grow
     # _last_spin_at past its cap.
-    from app.web.server.shared.spin_state import _SPIN_STATE_MAX_ENTRIES
-
     fake_now = [0.0]
     monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
-    for i in range(_SPIN_STATE_MAX_ENTRIES + 500):
+    for i in range(DEFAULT_MAX_ENTRIES + 500):
         fake_now[0] += SPIN_COOLDOWN + 0.01
         check_spin_cooldown(f"10.0.0.{i}")
-    assert len(_last_spin_at) <= _SPIN_STATE_MAX_ENTRIES
+    assert len(_last_spin_at) <= DEFAULT_MAX_ENTRIES
 
 
 # --- pick_title_for_client -----------------------------------------------------------

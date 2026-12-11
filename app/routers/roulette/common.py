@@ -12,6 +12,7 @@ import time
 from aiogram import Router
 
 from app.db.database import get_item_is_series
+from app.inmem import BoundedDict
 from app.services.card_data import resolve_card_data
 from app.services.titles import pick_title
 from app.utils import esc
@@ -19,12 +20,12 @@ from app.utils import esc
 logger = logging.getLogger(__name__)
 router = Router()
 
-_full_title_cache: dict[tuple[int, int], str] = {}
+_full_title_cache: BoundedDict[tuple[int, int], str] = BoundedDict()
 
-_last_roll_at: dict[int, float] = {}
+_last_roll_at: BoundedDict[int, float] = BoundedDict()
 ROLL_COOLDOWN = 1.5  # seconds
 
-_last_roll_title: dict[tuple[int, str], str] = {}
+_last_roll_title: BoundedDict[tuple[int, str], str] = BoundedDict()
 
 
 def _roll_on_cooldown(user_id: int) -> float:

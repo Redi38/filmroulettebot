@@ -14,6 +14,8 @@ from app.services.tmdb import (
     get_tv_next_episode,
 )
 
+from ..shared.listing import title_key, with_in_list
+
 router = APIRouter()
 
 # The response carries `in_list`, which is per-user state that changes the
@@ -62,7 +64,7 @@ async def api_showcase(studio: str, response: Response) -> dict:
     )
 
     tv_original_keys = {
-        (m.get("original_title") or m.get("title") or "").strip().lower()
+        title_key(m.get("original_title") or m.get("title"))
         for lst in (*tv_lists, *tv_all_lists) for m in lst
     }
 
@@ -70,8 +72,8 @@ async def api_showcase(studio: str, response: Response) -> dict:
     movies: list[dict] = []
     for lst in (*tv_lists, *movie_lists):
         for m in lst:
-            key = (m.get("title") or "").strip().lower()
-            original_key = (m.get("original_title") or "").strip().lower()
+            key = title_key(m.get("title"))
+            original_key = title_key(m.get("original_title"))
             if not key or key in seen or _is_showcase_junk(m):
                 continue
             if not m.get("is_series") and original_key and original_key in tv_original_keys:
@@ -83,14 +85,13 @@ async def api_showcase(studio: str, response: Response) -> dict:
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
 
-    own_list = {t.lower() for t in await get_items(studio)}
-    for m in movies:
-        m["in_list"] = m["title"].lower() in own_list
+    own_titles = await get_items(studio)
+    movies = with_in_list(movies, own_titles)
 
     tv_id_by_title: dict[str, dict] = {}
     for lst in tv_all_lists:
         for m in lst:
-            key = (m.get("title") or "").strip().lower()
+            key = title_key(m.get("title"))
             if key and key not in tv_id_by_title and not _is_showcase_junk(m):
                 tv_id_by_title[key] = m
 
@@ -106,12 +107,12 @@ async def api_showcase(studio: str, response: Response) -> dict:
     new_seasons = []
     for (m, nxt), finale in zip(pairs, finales):
         entry = dict(m)
-        entry["in_list"] = (m.get("title") or "").strip().lower() in own_list
         entry["next_season"] = nxt
         entry["airing_now"] = (nxt.get("episode_number") or 1) > 1 and bool(finale)
         if entry["airing_now"]:
             entry["season_finale_date"] = finale
         new_seasons.append(entry)
+    new_seasons = with_in_list(new_seasons, own_titles)
     new_seasons.sort(key=lambda m: m["next_season"]["air_date"])
 
     upcoming = sorted((m for m in movies if m["release_date"] >= today), key=lambda m: m["release_date"])

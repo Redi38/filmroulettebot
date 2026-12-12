@@ -31,6 +31,7 @@ from app.utils import paginate
 
 from ..shared.bodies import SkipBody
 from ..shared.constants import NOW_PLAYING_MAX_AGE_DAYS, THEATERS_PAGE_SIZE
+from ..shared.listing import apply_user_state, require_choice
 
 router = APIRouter()
 
@@ -41,6 +42,7 @@ router = APIRouter()
 _THEATERS_CACHE_CONTROL = "private, no-cache"
 
 ORDERS = ("default", "date")
+DIGITAL_FILTERS = ("all", "digital", "cinema")
 
 
 def _ordered(items: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
@@ -54,13 +56,17 @@ def _ordered(items: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
     whole list, because paginate() runs below.
 
     Undated entries sort last rather than first, which an empty string
-    would otherwise do.
+    would otherwise do. `order` must already have been validated against
+    ORDERS by the caller.
     """
-    if order not in ORDERS:
-        raise HTTPException(400, f"Unknown order: {order!r}")
     if order != "date":
         return items
     return sorted(items, key=lambda m: (not m.get("release_date"), m.get("release_date") or ""))
+
+
+def _page(items: list[dict[str, Any]], page: int, order: str) -> tuple[list[dict[str, Any]], int, int]:
+    """Order the whole list, then cut one page: (items, clamped page, total pages)."""
+    return paginate(_ordered(items, order), page, THEATERS_PAGE_SIZE)
 
 _PROCESSED_CACHE_TTL = 300
 # Keys are "now_playing:<bool>" / "upcoming:<bool>", so a handful at most.
@@ -136,6 +142,8 @@ async def api_theaters(
     THEATERS_PAGE_SIZE would leave the page counter describing the
     unfiltered list. `order` is here for the same reason — see _ordered().
     """
+    require_choice(order, ORDERS, "order")
+    require_choice(digital, DIGITAL_FILTERS, "digital filter")
     response.headers["Cache-Control"] = _THEATERS_CACHE_CONTROL
     if hide_local_only is None:
         hide_local_only = await get_bool_setting("hide_local_only_afisha")
@@ -155,24 +163,12 @@ async def api_theaters(
         )
     )
 
-    skipped_now_set = {t.lower() for t in skipped_now}
-    skipped_upcoming_set = {t.lower() for t in skipped_upcoming}
-    now_playing = [m for m in now_playing if m["title"].lower() not in skipped_now_set]
-    upcoming = [m for m in upcoming if m["title"].lower() not in skipped_upcoming_set]
-
-    own_all = {t.lower() for t in (*own_movies, *own_cartoons)}
-    own_upcoming_set = {t.lower() for t in own_upcoming}
-    for m in now_playing:
-        m["in_list"] = m["title"].lower() in own_all
-    for m in upcoming:
-        m["in_list"] = m["title"].lower() in own_upcoming_set
-
-    if added == "hide":
-        now_playing = [m for m in now_playing if not m["in_list"]]
-        upcoming = [m for m in upcoming if not m["in_list"]]
-    elif added == "only":
-        now_playing = [m for m in now_playing if m["in_list"]]
-        upcoming = [m for m in upcoming if m["in_list"]]
+    now_playing = apply_user_state(
+        now_playing, own=(*own_movies, *own_cartoons), skipped=skipped_now, added=added
+    )
+    upcoming = apply_user_state(
+        upcoming, own=own_upcoming, skipped=skipped_upcoming, added=added
+    )
 
     # "Уже в цифре" / "Только в кино" is a now-playing-only distinction:
     # nothing in the upcoming column has a digital release yet by
@@ -181,15 +177,9 @@ async def api_theaters(
         now_playing = [m for m in now_playing if m.get("digitally_released")]
     elif digital == "cinema":
         now_playing = [m for m in now_playing if not m.get("digitally_released")]
-    elif digital != "all":
-        raise HTTPException(400, f"Unknown digital filter: {digital!r}")
 
-    now_playing_items, now_playing_page, now_playing_total_pages = paginate(
-        _ordered(now_playing, order), now_playing_page, THEATERS_PAGE_SIZE
-    )
-    upcoming_items, upcoming_page, upcoming_total_pages = paginate(
-        _ordered(upcoming, order), upcoming_page, THEATERS_PAGE_SIZE
-    )
+    now_playing_items, now_playing_page, now_playing_total_pages = _page(now_playing, now_playing_page, order)
+    upcoming_items, upcoming_page, upcoming_total_pages = _page(upcoming, upcoming_page, order)
     return {
         "now_playing": now_playing_items,
         "now_playing_page": now_playing_page,
@@ -202,7 +192,9 @@ async def api_theaters(
     }
 
 
-SERIES_STATUSES = ("all", "new_series", "new_season", "airing")
+# Which flag on a release row each non-"all" `status` filter keys on.
+_SERIES_STATUS_FLAGS = {"new_series": "is_new_series", "new_season": "is_new_season", "airing": "airing_now"}
+SERIES_STATUSES = ("all", *_SERIES_STATUS_FLAGS)
 
 
 @router.get("/api/series-releases")
@@ -219,31 +211,19 @@ async def api_series_releases(
     visually, but nothing could filter on them. As with `digital` on
     /api/theaters, this runs before paginate() so the page counter keeps
     describing the list actually being shown."""
+    require_choice(order, ORDERS, "order")
+    require_choice(status, SERIES_STATUSES, "status")
     response.headers["Cache-Control"] = _THEATERS_CACHE_CONTROL
     releases, own_series, skipped = await asyncio.gather(
         get_series_releases(), get_items("series"), get_skipped("series_releases"),
     )
     releases = [m for m in releases if isinstance(m.get("rating"), (int, float)) and m["rating"] >= 7]
-    skipped_set = {t.lower() for t in skipped}
-    releases = [m for m in releases if (m.get("title") or "").strip().lower() not in skipped_set]
-    own_series_set = {t.lower() for t in own_series}
-    for m in releases:
-        m["in_list"] = (m.get("title") or "").strip().lower() in own_series_set
-    if added == "hide":
-        releases = [m for m in releases if not m["in_list"]]
-    elif added == "only":
-        releases = [m for m in releases if m["in_list"]]
+    releases = apply_user_state(releases, own=own_series, skipped=skipped, added=added)
+    if status != "all":
+        flag = _SERIES_STATUS_FLAGS[status]
+        releases = [m for m in releases if m.get(flag)]
 
-    if status not in SERIES_STATUSES:
-        raise HTTPException(400, f"Unknown status: {status!r}")
-    if status == "new_series":
-        releases = [m for m in releases if m.get("is_new_series")]
-    elif status == "new_season":
-        releases = [m for m in releases if m.get("is_new_season")]
-    elif status == "airing":
-        releases = [m for m in releases if m.get("airing_now")]
-
-    items, page, total_pages = paginate(_ordered(releases, order), page, THEATERS_PAGE_SIZE)
+    items, page, total_pages = _page(releases, page, order)
     return {"releases": items, "page": page, "total_pages": total_pages, "total": len(releases)}
 
 

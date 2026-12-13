@@ -23,6 +23,7 @@ import asyncio
 import logging
 
 from app.db.database import delete_tmdb_cache, get_tmdb_cache, get_tmdb_cache_many, set_tmdb_cache
+from app.services.titles import norm_title
 from app.services.tmdb import get_details_by_id, get_movie_info, get_series_info
 from app.services.tmdb.media_search import MediaType, search_cache_key, search_completed
 
@@ -74,7 +75,7 @@ def _wheel_poster_size(url: str) -> str:
 
 
 def _cache_key(kind: str, title: str) -> str:
-    return f"{kind}:{title.strip().lower()}"
+    return f"{kind}:{norm_title(title)}"
 
 
 def _miss_key(cat: str, title: str) -> str:
@@ -248,7 +249,7 @@ def schedule_poster_backfill(cat: str, title: str, is_series: bool | None = None
     stay cache-only/fast; this only warms the cache for the *next* load.
     Deduplicates so a page of 30 misses (or two tabs open at once)
     doesn't fire the same title's lookup twice concurrently."""
-    key = (cat, title.strip().lower())
+    key = (cat, norm_title(title))
     if key in _backfill_inflight:
         return
     _backfill_inflight.add(key)

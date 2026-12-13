@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.titles import norm_title
+
 
 def best_match(results: list[dict[str, Any]], query: str, title_field: str = "title") -> dict[str, Any] | None:
     """Pick the most likely correct result instead of blindly trusting results[0].
@@ -17,11 +19,11 @@ def best_match(results: list[dict[str, Any]], query: str, title_field: str = "ti
     """
     if not results:
         return None
-    q = query.strip().casefold()
+    q = norm_title(query)
 
     def _titles(r: dict[str, Any]) -> set[str]:
         alt = title_field.replace("title", "original_title") if "title" in title_field else "original_name"
-        return {str(r.get(title_field, "")).casefold(), str(r.get(alt, "")).casefold()}
+        return {norm_title(r.get(title_field)), norm_title(r.get(alt))}
 
     exact = [r for r in results if q in _titles(r)]
     pool = exact or results

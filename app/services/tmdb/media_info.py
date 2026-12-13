@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
+from app.services.titles import norm_title
 
 from .cache_ttl import INFO_CACHE_TTL
 from .client import _get
@@ -40,7 +41,7 @@ async def get_media_info(media_type: MediaType, title: str) -> dict[str, Any] | 
     of the cached wrapper movies/info.py already used) — routing both sides
     through `_search_cached` here fixes that along with the duplication.
     """
-    cache_key = f"{_CACHE_PREFIX[media_type]}:{title.strip().lower()}"
+    cache_key = f"{_CACHE_PREFIX[media_type]}:{norm_title(title)}"
     cached = await get_tmdb_cache(cache_key, INFO_CACHE_TTL)
     if cached is not None:
         return cached

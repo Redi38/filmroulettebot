@@ -23,6 +23,7 @@ import httpx
 
 from app.config import settings
 from app.inmem import TTLCache
+from app.services.titles import norm_title
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,7 @@ async def find_watch_page_url(title: str) -> str | None:
     or None if no template is configured, the site couldn't be reached, or
     nothing matched well enough. Results (including misses) are cached in
     memory for a while — see _CACHE_TTL_HIT / _CACHE_TTL_MISS."""
-    key = title.strip().casefold()
+    key = norm_title(title)
     cached = _cache.get(key, _NOT_CACHED)
     if cached is not _NOT_CACHED:
         return cached  # type: ignore[return-value]

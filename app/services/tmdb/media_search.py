@@ -9,6 +9,7 @@ import asyncio
 from typing import Any, Literal
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
+from app.services.titles import norm_title
 
 from .cache_ttl import SEARCH_CACHE_TTL
 from .client import _get
@@ -22,7 +23,7 @@ _CACHE_PREFIX = {"movie": "movie_search", "tv": "tv_search"}
 
 
 def search_cache_key(media_type: MediaType, title: str) -> str:
-    return f"{_CACHE_PREFIX[media_type]}:{title.strip().lower()}"
+    return f"{_CACHE_PREFIX[media_type]}:{norm_title(title)}"
 
 
 async def _search_cached(media_type: MediaType, title: str) -> dict[str, Any] | None:

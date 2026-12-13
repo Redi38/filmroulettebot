@@ -5,6 +5,7 @@ import random
 
 from app.services.titles import (
     next_sequel_title,
+    norm_title,
     pick_title,
     pick_title_weighted,
     title_weights,
@@ -64,3 +65,34 @@ def test_title_weights_ranks_from_the_end_of_the_list():
 
 def test_title_weights_single_item():
     assert title_weights(["only"]) == {"only": 1}
+
+
+def test_norm_title_trims_and_ignores_case():
+    assert norm_title("  Матрица ") == "матрица"
+    assert norm_title("MATRIX") == norm_title("matrix")
+
+
+def test_norm_title_treats_none_as_empty():
+    assert norm_title(None) == ""
+    assert norm_title("   ") == ""
+
+
+def test_norm_title_casefolds_like_the_db_collation():
+    # lower() would keep "ß" and the final sigma apart from their
+    # case-insensitive equivalents; casefold() (what UNICODE_NOCASE uses)
+    # does not.
+    assert norm_title("Straße") == norm_title("STRASSE")
+    assert norm_title("ΟΔΟΣ") == norm_title("οδος")
+
+
+def test_norm_title_agrees_with_the_database_collation():
+    from app.db.database.connection import _unicode_nocase
+
+    for a, b in [("Straße", "STRASSE"), ("Матрица", "МАТРИЦА"), ("Alpha", "alpha")]:
+        assert _unicode_nocase(a, b) == 0
+        assert norm_title(a) == norm_title(b)
+
+
+def test_norm_title_is_idempotent():
+    once = norm_title("  İstanbul ")
+    assert norm_title(once) == once

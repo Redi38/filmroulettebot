@@ -8,6 +8,21 @@ import random
 import re
 
 
+def norm_title(title: str | None) -> str:
+    """The one form in which titles are compared and used as cache keys:
+    trimmed and case-folded; None becomes "".
+
+    casefold() rather than lower() because it is what the database's
+    UNICODE_NOCASE collation uses (db/database/connection.py), so "is this
+    title already in my list?" gives the same answer whether SQLite or
+    Python decides — "Straße" and "STRASSE" are one title in both. The
+    collation itself deliberately does not strip: DB titles are trimmed on
+    insert, and a collation that ignored whitespace would change what
+    UNIQUE means.
+    """
+    return (title or "").strip().casefold()
+
+
 def next_sequel_title(item: str) -> str:
     """"Movie 2" -> "Movie 3", "Movie" -> "Movie 2"."""
     m = re.search(r"(.+?)\s(\d+)$", item)

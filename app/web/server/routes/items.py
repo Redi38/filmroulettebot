@@ -17,6 +17,7 @@ from app.db.database import (
     move_item,
     rename_item_by_id,
 )
+from app.services.titles import norm_title
 from app.services.tmdb import (
     search_movie_suggestions,
     search_multi_suggestions,
@@ -46,9 +47,9 @@ async def api_items(cat: str = Depends(valid_category), page: int = 1, q: str = 
     # the search filter so a search result keeps the number it has in the list.
     for pos, item in enumerate(items, start=1):
         item["number"] = pos
-    q = q.strip().lower()
+    q = norm_title(q)
     if q:
-        items = [i for i in items if q in i["title"].lower()]
+        items = [i for i in items if q in norm_title(i["title"])]
     page_items, page, total_pages = paginate(items, page, page_size=LIST_PAGE_SIZE)
     # One batched tmdb_cache lookup for the whole page instead of one (or
     # two, for dc/marvel) awaited SELECT per row — each of which serialises

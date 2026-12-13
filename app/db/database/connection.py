@@ -25,6 +25,9 @@ NOCASE_TABLES = LIST_TABLES  # schema.py: tables whose title column uses UNICODE
 
 
 def _unicode_nocase(a: str, b: str) -> int:
+    # Python-side title comparisons use services.titles.norm_title, which
+    # casefolds the same way — keep the two in step. (norm_title also strips;
+    # this must not, or UNIQUE would start ignoring whitespace.)
     a, b = a.casefold(), b.casefold()
     return -1 if a < b else (1 if a > b else 0)
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.db.database import get_items_with_ids, get_tmdb_cache_many
+from app.services.titles import norm_title
 
 from . import posters
 from .spin_state import WheelEntry
@@ -51,8 +52,9 @@ class RandomFilters:
 
 
 def _cache_key(title: str) -> str:
-    # Must match posters._cache_key / media_info's key for movie_info.
-    return f"{_MOVIE_INFO}:{title.strip().lower()}"
+    # Must match posters._cache_key / media_info's key for movie_info (all
+    # built with norm_title; tests/test_title_matching_routes.py pins it).
+    return f"{_MOVIE_INFO}:{norm_title(title)}"
 
 
 def _runtime(info: object) -> int | None:

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
+from app.services.titles import norm_title
 
 from .cache_ttl import COMPANY_ID_CACHE_TTL, DISCOVER_CACHE_TTL
 from .client import _get
@@ -22,7 +23,7 @@ KIDS_GENRE_ID = 10762  # preschool/toy-line spinoffs (e.g. LEGO shows) get tagge
 async def _resolve_company_id(name: str) -> int | None:
     """Resolve a studio name to its TMDb company id via search, caching the
     result near-permanently since these ids never change."""
-    cache_key = f"company_id:{name.strip().lower()}"
+    cache_key = f"company_id:{norm_title(name)}"
     cached = await get_tmdb_cache(cache_key, COMPANY_ID_CACHE_TTL)
     if cached is not None:
         return cached.get("id")
@@ -49,7 +50,7 @@ async def discover_by_company(
     would otherwise never appear in the windowed results at all.
     """
     is_series = media_type == "tv"
-    cache_key = f"discover:{media_type}:{'windowed' if date_filter else 'all'}:{name.strip().lower()}"
+    cache_key = f"discover:{media_type}:{'windowed' if date_filter else 'all'}:{norm_title(name)}"
     cached = await get_tmdb_cache(cache_key, DISCOVER_CACHE_TTL)
     if cached is not None:
         return cached

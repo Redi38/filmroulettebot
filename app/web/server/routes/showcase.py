@@ -8,13 +8,14 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, Response
 
 from app.db.database import get_items
+from app.services.titles import norm_title
 from app.services.tmdb import (
     discover_by_company,
     get_season_finale_date,
     get_tv_next_episode,
 )
 
-from ..shared.listing import title_key, with_in_list
+from ..shared.listing import with_in_list
 
 router = APIRouter()
 
@@ -44,7 +45,7 @@ SHOWCASE_TITLE_BLOCKLIST = (
 
 
 def _is_showcase_junk(item: dict) -> bool:
-    haystack = f"{item.get('title', '')} {item.get('original_title', '')}".strip().lower()
+    haystack = norm_title(f"{item.get('title', '')} {item.get('original_title', '')}")
     if not haystack:
         return True
     return any(term in haystack for term in SHOWCASE_TITLE_BLOCKLIST)
@@ -64,7 +65,7 @@ async def api_showcase(studio: str, response: Response) -> dict:
     )
 
     tv_original_keys = {
-        title_key(m.get("original_title") or m.get("title"))
+        norm_title(m.get("original_title") or m.get("title"))
         for lst in (*tv_lists, *tv_all_lists) for m in lst
     }
 
@@ -72,8 +73,8 @@ async def api_showcase(studio: str, response: Response) -> dict:
     movies: list[dict] = []
     for lst in (*tv_lists, *movie_lists):
         for m in lst:
-            key = title_key(m.get("title"))
-            original_key = title_key(m.get("original_title"))
+            key = norm_title(m.get("title"))
+            original_key = norm_title(m.get("original_title"))
             if not key or key in seen or _is_showcase_junk(m):
                 continue
             if not m.get("is_series") and original_key and original_key in tv_original_keys:
@@ -91,7 +92,7 @@ async def api_showcase(studio: str, response: Response) -> dict:
     tv_id_by_title: dict[str, dict] = {}
     for lst in tv_all_lists:
         for m in lst:
-            key = title_key(m.get("title"))
+            key = norm_title(m.get("title"))
             if key and key not in tv_id_by_title and not _is_showcase_junk(m):
                 tv_id_by_title[key] = m
 

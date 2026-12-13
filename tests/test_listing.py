@@ -4,17 +4,11 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from app.web.server.shared.listing import apply_user_state, require_choice, title_key, with_in_list
+from app.web.server.shared.listing import apply_user_state, require_choice, with_in_list
 
 
 def items(*titles):
     return [{"title": t, "id": i} for i, t in enumerate(titles)]
-
-
-def test_title_key_trims_lowercases_and_tolerates_none():
-    assert title_key("  Матрица ") == "матрица"
-    assert title_key(None) == ""
-    assert title_key("") == ""
 
 
 def test_with_in_list_does_not_mutate_its_input():

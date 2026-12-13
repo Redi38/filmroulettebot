@@ -19,6 +19,7 @@ from app.keyboards import (
     released_move_to_kb,
     upcoming_menu_kb,
 )
+from app.services.titles import norm_title
 from app.services.tmdb import check_upcoming_released
 from app.utils import esc, safe_edit_text
 
@@ -51,7 +52,7 @@ async def _check_text_and_kb(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
         for e in released:
             tmdb = str(e["tmdb_title"])
             orig = str(e["title"])
-            label = f"«{esc(orig)}»" if tmdb.lower() != orig.lower() else ""
+            label = f"«{esc(orig)}»" if norm_title(tmdb) != norm_title(orig) else ""
             date_fmt = _fmt_date(str(e["release_date"]))
             days_lbl = _days_label(int(e["days_ago"]))
             marker = " <i>(оценочно, точной даты нет)</i>" if e.get("estimated") else ""
@@ -65,7 +66,7 @@ async def _check_text_and_kb(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
     for e in not_yet:
         tmdb = str(e["tmdb_title"])
         orig = str(e["title"])
-        label = f"(«{esc(orig)}»)" if tmdb.lower() != orig.lower() else ""
+        label = f"(«{esc(orig)}»)" if norm_title(tmdb) != norm_title(orig) else ""
         date_fmt = _fmt_date(str(e["release_date"]))
         days = int(e["days_ago"])
         kind = "цифровой релиз" if not e.get("estimated") else "кинопремьера"

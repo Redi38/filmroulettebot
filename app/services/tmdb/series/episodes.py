@@ -3,6 +3,8 @@
 the next unaired episode, and a season's finale date once it's mid-release."""
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Sequence
 from typing import Any
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
@@ -52,3 +54,30 @@ async def get_season_finale_date(tv_id: int, season_number: int) -> str | None:
     finale = max(dated) if dated else None
     await set_tmdb_cache(cache_key, {"date": finale} if finale else {})
     return finale
+
+
+def is_mid_season(next_episode: dict[str, Any]) -> bool:
+    """True when the next episode is not a season premiere, i.e. the season
+    is already underway and has a finale worth looking up."""
+    return (next_episode.get("episode_number") or 1) > 1 and bool(next_episode.get("season_number"))
+
+
+async def _no_finale() -> None:
+    return None
+
+
+async def get_season_finale_dates(
+    pairs: Sequence[tuple[dict[str, Any], dict[str, Any]]],
+) -> list[str | None]:
+    """Season-finale date for each (show, next_episode) pair, in order.
+
+    Only a season that is already mid-release has anything to look up; for a
+    premiere (or an episode with no season number) the entry is None and no
+    request is made. A truthy entry therefore means "this show is airing now".
+    Shared by the global releases list and the studio showcase, which used to
+    each build this same concurrent lookup by hand.
+    """
+    return list(await asyncio.gather(*(
+        get_season_finale_date(show["id"], nxt["season_number"]) if is_mid_season(nxt) else _no_finale()
+        for show, nxt in pairs
+    )))

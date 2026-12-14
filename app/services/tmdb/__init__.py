@@ -31,10 +31,12 @@ from .movies import (
 )
 from .series import (
     get_season_finale_date,
+    get_season_finale_dates,
     get_series_info,
     get_series_releases,
     get_tracked_series_status,
     get_tv_next_episode,
+    is_mid_season,
     search_series_suggestions,
 )
 from .studios import KIDS_GENRE_ID, TALK_GENRE_ID, discover_by_company
@@ -51,6 +53,8 @@ __all__ = [
     "search_movie_suggestions",
     "search_multi_suggestions",
     "get_season_finale_date",
+    "get_season_finale_dates",
+    "is_mid_season",
     "get_series_info",
     "get_series_releases",
     "get_tracked_series_status",

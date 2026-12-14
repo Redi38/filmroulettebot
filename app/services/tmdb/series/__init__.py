@@ -11,7 +11,7 @@ to change.
 """
 from __future__ import annotations
 
-from .episodes import get_season_finale_date, get_tv_next_episode
+from .episodes import get_season_finale_date, get_season_finale_dates, get_tv_next_episode, is_mid_season
 from .info import get_series_info
 from .releases import get_series_releases
 from .search import search_series_suggestions
@@ -23,5 +23,7 @@ __all__ = [
     "get_tracked_series_status",
     "get_tv_next_episode",
     "get_season_finale_date",
+    "get_season_finale_dates",
+    "is_mid_season",
     "search_series_suggestions",
 ]

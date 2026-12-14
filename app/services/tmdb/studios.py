@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from app.db.database import get_tmdb_cache, set_tmdb_cache
 from app.services.titles import norm_title
@@ -35,6 +35,65 @@ async def _resolve_company_id(name: str) -> int | None:
     return company_id
 
 
+class _Fields(NamedTuple):
+    """TMDb names the same things differently for movies and for TV."""
+    title: str
+    original_title: str
+    date: str  # in a result row
+    query_date: str  # in the discover query
+
+
+_MOVIE_FIELDS = _Fields("title", "original_title", "release_date", "primary_release_date")
+_TV_FIELDS = _Fields("name", "original_name", "first_air_date", "first_air_date")
+
+MAX_DISCOVER_PAGES = 5
+
+
+async def _fetch_catalog(company_id: int, media_type: str, fields: _Fields, date_filter: bool) -> list[dict[str, Any]]:
+    """Up to MAX_DISCOVER_PAGES pages of a company's discover results.
+
+    A page that fails ends the walk; whatever was read before it is kept.
+    """
+    one_year_ago = (datetime.now(UTC) - timedelta(days=365)).strftime("%Y-%m-%d")
+    results: list[dict[str, Any]] = []
+    for page in range(1, MAX_DISCOVER_PAGES + 1):
+        params: dict[str, Any] = {"with_companies": company_id, "page": page}
+        if date_filter:
+            params["sort_by"] = f"{fields.query_date}.asc"
+            params[f"{fields.query_date}.gte"] = one_year_ago
+        else:
+            params["sort_by"] = "popularity.desc"
+        data = await _get(f"/discover/{media_type}", **params)
+        if not data:
+            break
+        results.extend(data.get("results", []))
+        if page >= (data.get("total_pages") or 1):
+            break
+    return results
+
+
+def _without_talk_and_kids(shows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop official aftershow/podcast and preschool toy-line spinoffs."""
+    return [
+        m for m in shows
+        if TALK_GENRE_ID not in (m.get("genre_ids") or [])
+        and KIDS_GENRE_ID not in (m.get("genre_ids") or [])
+    ]
+
+
+def _listing_row(m: dict[str, Any], fields: _Fields, is_series: bool) -> dict[str, Any]:
+    return {
+        "id": m.get("id"),
+        "title": m.get(fields.title),
+        "original_title": m.get(fields.original_title) or "",
+        "release_date": m.get(fields.date) or "",
+        "poster_url": poster(m, POSTER_ROW),
+        "overview": m.get("overview") or "",
+        "rating": round(m["vote_average"], 1) if m.get("vote_average") else "—",
+        "is_series": is_series,
+    }
+
+
 async def discover_by_company(
     name: str, *, media_type: str = "movie", date_filter: bool = True
 ) -> list[dict[str, Any]]:
@@ -50,6 +109,7 @@ async def discover_by_company(
     would otherwise never appear in the windowed results at all.
     """
     is_series = media_type == "tv"
+    fields = _TV_FIELDS if is_series else _MOVIE_FIELDS
     cache_key = f"discover:{media_type}:{'windowed' if date_filter else 'all'}:{norm_title(name)}"
     cached = await get_tmdb_cache(cache_key, DISCOVER_CACHE_TTL)
     if cached is not None:
@@ -59,57 +119,12 @@ async def discover_by_company(
     if company_id is None:
         return []
 
-    query_date_field = "first_air_date" if is_series else "primary_release_date"
-    response_date_field = "first_air_date" if is_series else "release_date"
-    one_year_ago = (datetime.now(UTC) - timedelta(days=365)).strftime("%Y-%m-%d")
-
-    MAX_PAGES = 5
-    results: list[dict[str, Any]] = []
-    page = 1
-    while page <= MAX_PAGES:
-        params: dict[str, Any] = {
-            "with_companies": company_id,
-            "page": page,
-        }
-        if date_filter:
-            params["sort_by"] = f"{query_date_field}.asc"
-            params[f"{query_date_field}.gte"] = one_year_ago
-        else:
-            params["sort_by"] = "popularity.desc"
-        data = await _get(f"/discover/{media_type}", **params)
-        if not data:
-            break
-        results.extend(data.get("results", []))
-        total_pages = data.get("total_pages") or 1
-        if page >= total_pages:
-            break
-        page += 1
-
+    results = await _fetch_catalog(company_id, media_type, fields, date_filter)
     if not results:
         logger.warning("TMDb discover/%s returned no results for company %r (id=%s)", media_type, name, company_id)
-
     if is_series:
-        results = [
-            m for m in results
-            if TALK_GENRE_ID not in (m.get("genre_ids") or [])
-            and KIDS_GENRE_ID not in (m.get("genre_ids") or [])
-        ]
+        results = _without_talk_and_kids(results)
 
-    title_field = "name" if is_series else "title"
-    original_field = "original_name" if is_series else "original_title"
-    out = [
-        {
-            "id": m.get("id"),
-            "title": m.get(title_field),
-            "original_title": m.get(original_field) or "",
-            "release_date": m.get(response_date_field) or "",
-            "poster_url": poster(m, POSTER_ROW),
-            "overview": m.get("overview") or "",
-            "rating": round(m["vote_average"], 1) if m.get("vote_average") else "—",
-            "is_series": is_series,
-        }
-        for m in results
-        if m.get(response_date_field)
-    ]
+    out = [_listing_row(m, fields, is_series) for m in results if m.get(fields.date)]
     await set_tmdb_cache(cache_key, out)
     return out

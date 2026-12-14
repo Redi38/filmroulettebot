@@ -12,9 +12,79 @@ from app.db.database import get_tmdb_cache, set_tmdb_cache
 from ..cache_ttl import DISCOVER_CACHE_TTL
 from ..client import _get
 from ..helpers import POSTER_ROW, poster
-from .episodes import get_season_finale_date, get_tv_next_episode
+from .episodes import get_season_finale_dates, get_tv_next_episode
 
 MAX_SERIES_EPISODES = 100
+RELEASE_WINDOW_DAYS = 45
+
+
+async def _discover_airing_shows(region: str, pages: int) -> list[dict[str, Any]]:
+    """Popular shows with an episode airing in the next RELEASE_WINDOW_DAYS,
+    read page by page until `pages`, the last page, or an empty/failed page."""
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    horizon = (datetime.now(UTC) + timedelta(days=RELEASE_WINDOW_DAYS)).strftime("%Y-%m-%d")
+    raw: list[dict[str, Any]] = []
+    for page in range(1, pages + 1):
+        data = await _get(
+            "/discover/tv",
+            **{
+                "air_date.gte": today,
+                "air_date.lte": horizon,
+                "sort_by": "popularity.desc",
+                "page": page,
+                "watch_region": region,
+            },
+        )
+        if not data or not data.get("results"):
+            break
+        raw.extend(data["results"])
+        if page >= (data.get("total_pages") or 1):
+            break
+    return raw
+
+
+def _unique_by_id(shows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """First occurrence of each show id; results without an id are dropped."""
+    seen: set[int] = set()
+    unique = []
+    for show in shows:
+        tv_id = show.get("id")
+        if not tv_id or tv_id in seen:
+            continue
+        seen.add(tv_id)
+        unique.append(show)
+    return unique
+
+
+def _is_long_running(next_episode: dict[str, Any]) -> bool:
+    count = next_episode.get("number_of_episodes")
+    return isinstance(count, int) and count > MAX_SERIES_EPISODES
+
+
+def _release_row(show: dict[str, Any], nxt: dict[str, Any], finale: str | None) -> dict[str, Any]:
+    ep_no = nxt.get("episode_number") or 1
+    season_no = nxt.get("season_number") or 1
+    # `finale` is only ever looked up for a season that is already underway.
+    airing_now = bool(finale)
+    return {
+        "id": show["id"],
+        "title": show.get("name") or "",
+        "original_title": show.get("original_name") or "",
+        "release_date": finale if airing_now else nxt["air_date"],
+        "poster_url": poster(show, POSTER_ROW),
+        "overview": show.get("overview") or "",
+        "rating": round(show["vote_average"], 1) if show.get("vote_average") else "—",
+        "is_series": True,
+        "season_number": season_no,
+        "is_new_season": season_no > 1 and ep_no == 1,
+        # A debuting show (season 1, episode 1) reads very differently
+        # from "season 4 of something you already follow", but until now
+        # both fell under the same catch-all row — flag it so the tab can
+        # offer a "новые сериалы" filter instead of making the user infer
+        # it from the date line.
+        "is_new_series": season_no == 1 and ep_no == 1,
+        "airing_now": airing_now,
+    }
 
 
 async def get_series_releases(region: str = "UA", pages: int = 3) -> list[dict[str, Any]]:
@@ -42,76 +112,17 @@ async def get_series_releases(region: str = "UA", pages: int = 3) -> list[dict[s
     if cached is not None:
         return cached
 
-    today = datetime.now(UTC).strftime("%Y-%m-%d")
-    horizon = (datetime.now(UTC) + timedelta(days=45)).strftime("%Y-%m-%d")
-    raw: list[dict[str, Any]] = []
-    for page in range(1, pages + 1):
-        data = await _get(
-            "/discover/tv",
-            **{
-                "air_date.gte": today,
-                "air_date.lte": horizon,
-                "sort_by": "popularity.desc",
-                "page": page,
-                "watch_region": region,
-            },
-        )
-        if not data or not data.get("results"):
-            break
-        raw.extend(data["results"])
-        if page >= (data.get("total_pages") or 1):
-            break
-
-    seen: set[int] = set()
-    unique = []
-    for r in raw:
-        tv_id = r.get("id")
-        if not tv_id or tv_id in seen:
-            continue
-        seen.add(tv_id)
-        unique.append(r)
-
+    unique = _unique_by_id(await _discover_airing_shows(region, pages))
     next_eps = await asyncio.gather(*(get_tv_next_episode(r["id"]) for r in unique))
     pairs = [
         (r, nxt) for r, nxt in zip(unique, next_eps)
-        if nxt and nxt.get("air_date")
-        and not (
-            isinstance(nxt.get("number_of_episodes"), int)
-            and nxt["number_of_episodes"] > MAX_SERIES_EPISODES
-        )
+        if nxt and nxt.get("air_date") and not _is_long_running(nxt)
     ]
+    finales = await get_season_finale_dates(pairs)
 
-    finales = await asyncio.gather(*(
-        get_season_finale_date(r["id"], nxt["season_number"])
-        if (nxt.get("episode_number") or 1) > 1 and nxt.get("season_number")
-        else asyncio.sleep(0)
-        for r, nxt in pairs
-    ))
-
-    out: list[dict[str, Any]] = []
-    for (r, nxt), finale in zip(pairs, finales):
-        ep_no = nxt.get("episode_number") or 1
-        season_no = nxt.get("season_number") or 1
-        airing_now = ep_no > 1 and bool(finale)
-        out.append({
-            "id": r["id"],
-            "title": r.get("name") or "",
-            "original_title": r.get("original_name") or "",
-            "release_date": finale if airing_now else nxt["air_date"],
-            "poster_url": poster(r, POSTER_ROW),
-            "overview": r.get("overview") or "",
-            "rating": round(r["vote_average"], 1) if r.get("vote_average") else "—",
-            "is_series": True,
-            "season_number": season_no,
-            "is_new_season": season_no > 1 and ep_no == 1,
-            # A debuting show (season 1, episode 1) reads very differently
-            # from "season 4 of something you already follow", but until now
-            # both fell under the same catch-all row — flag it so the tab can
-            # offer a "новые сериалы" filter instead of making the user infer
-            # it from the date line.
-            "is_new_series": season_no == 1 and ep_no == 1,
-            "airing_now": airing_now,
-        })
-    out.sort(key=lambda m: m["release_date"])
+    out = sorted(
+        (_release_row(r, nxt, finale) for (r, nxt), finale in zip(pairs, finales)),
+        key=lambda m: m["release_date"],
+    )
     await set_tmdb_cache(cache_key, out)
     return out

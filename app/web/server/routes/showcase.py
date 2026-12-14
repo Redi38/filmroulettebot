@@ -11,7 +11,7 @@ from app.db.database import get_items
 from app.services.titles import norm_title
 from app.services.tmdb import (
     discover_by_company,
-    get_season_finale_date,
+    get_season_finale_dates,
     get_tv_next_episode,
 )
 
@@ -51,26 +51,33 @@ def _is_showcase_junk(item: dict) -> bool:
     return any(term in haystack for term in SHOWCASE_TITLE_BLOCKLIST)
 
 
-@router.get("/api/showcase/{studio}")
-async def api_showcase(studio: str, response: Response) -> dict:
-    if studio not in STUDIO_QUERIES:
-        raise HTTPException(404, f"Unknown studio: {studio}")
-    response.headers["Cache-Control"] = _SHOWCASE_CACHE_CONTROL
-
-    names = STUDIO_QUERIES[studio]
+async def _fetch_catalogs(names: tuple[str, ...]) -> tuple[list[list[dict]], list[list[dict]], list[list[dict]]]:
+    """One list per studio name, for each of: movies, TV from the last year
+    on, and the studio's whole TV catalog (used to find shows already known
+    from earlier seasons)."""
     movie_lists, tv_lists, tv_all_lists = await asyncio.gather(
         asyncio.gather(*(discover_by_company(n, media_type="movie") for n in names)),
         asyncio.gather(*(discover_by_company(n, media_type="tv") for n in names)),
         asyncio.gather(*(discover_by_company(n, media_type="tv", date_filter=False) for n in names)),
     )
+    return list(movie_lists), list(tv_lists), list(tv_all_lists)
 
+
+def _merge_catalog(movie_lists: list[list[dict]], tv_lists: list[list[dict]], tv_all_lists: list[list[dict]]) -> list[dict]:
+    """TV shows and movies as one list with each title once.
+
+    Dropped: blocklisted junk, titles already listed (as a title or as an
+    earlier item's original title), and "movies" that are really an
+    already-listed TV show under its original title. TV comes first so a
+    show wins over a movie that shares its name.
+    """
     tv_original_keys = {
         norm_title(m.get("original_title") or m.get("title"))
         for lst in (*tv_lists, *tv_all_lists) for m in lst
     }
 
     seen: set[str] = set()
-    movies: list[dict] = []
+    merged: list[dict] = []
     for lst in (*tv_lists, *movie_lists):
         for m in lst:
             key = norm_title(m.get("title"))
@@ -82,40 +89,59 @@ async def api_showcase(studio: str, response: Response) -> dict:
             seen.add(key)
             if original_key:
                 seen.add(original_key)
-            movies.append(m)
+            merged.append(m)
+    return merged
 
-    today = datetime.now(UTC).strftime("%Y-%m-%d")
 
-    own_titles = await get_items(studio)
-    movies = with_in_list(movies, own_titles)
+def _split_by_release(items: list[dict], today: str) -> tuple[list[dict], list[dict]]:
+    """(upcoming soonest-first, released newest-first); today counts as upcoming."""
+    upcoming = sorted((m for m in items if m["release_date"] >= today), key=lambda m: m["release_date"])
+    released = sorted((m for m in items if m["release_date"] < today), key=lambda m: m["release_date"], reverse=True)
+    return upcoming, released
 
-    tv_id_by_title: dict[str, dict] = {}
+
+def _tracked_shows(tv_all_lists: list[list[dict]]) -> list[dict]:
+    """Each distinct, non-junk show of the whole TV catalog that has a TMDb id."""
+    by_title: dict[str, dict] = {}
     for lst in tv_all_lists:
         for m in lst:
             key = norm_title(m.get("title"))
-            if key and key not in tv_id_by_title and not _is_showcase_junk(m):
-                tv_id_by_title[key] = m
+            if key and key not in by_title and not _is_showcase_junk(m):
+                by_title[key] = m
+    return [m for m in by_title.values() if m.get("id")]
 
-    tracked = [m for m in tv_id_by_title.values() if m.get("id")]
-    next_episodes = await asyncio.gather(*(get_tv_next_episode(m["id"]) for m in tracked))
-    pairs = [(m, nxt) for m, nxt in zip(tracked, next_episodes) if nxt]
-    finales = await asyncio.gather(*(
-        get_season_finale_date(m["id"], nxt["season_number"])
-        if (nxt.get("episode_number") or 1) > 1 and nxt.get("season_number")
-        else asyncio.sleep(0)
-        for m, nxt in pairs
-    ))
-    new_seasons = []
+
+async def _new_seasons(shows: list[dict], own_titles: list[str]) -> list[dict]:
+    """The shows that have an unaired episode scheduled, soonest first.
+
+    A show already mid-season is marked `airing_now` and carries its
+    `season_finale_date`.
+    """
+    next_episodes = await asyncio.gather(*(get_tv_next_episode(m["id"]) for m in shows))
+    pairs = [(m, nxt) for m, nxt in zip(shows, next_episodes) if nxt]
+    finales = await get_season_finale_dates(pairs)
+
+    entries = []
     for (m, nxt), finale in zip(pairs, finales):
         entry = dict(m)
         entry["next_season"] = nxt
-        entry["airing_now"] = (nxt.get("episode_number") or 1) > 1 and bool(finale)
-        if entry["airing_now"]:
+        entry["airing_now"] = bool(finale)  # looked up only for a season already underway
+        if finale:
             entry["season_finale_date"] = finale
-        new_seasons.append(entry)
-    new_seasons = with_in_list(new_seasons, own_titles)
-    new_seasons.sort(key=lambda m: m["next_season"]["air_date"])
+        entries.append(entry)
+    return sorted(with_in_list(entries, own_titles), key=lambda m: m["next_season"]["air_date"])
 
-    upcoming = sorted((m for m in movies if m["release_date"] >= today), key=lambda m: m["release_date"])
-    released = sorted((m for m in movies if m["release_date"] < today), key=lambda m: m["release_date"], reverse=True)
+
+@router.get("/api/showcase/{studio}")
+async def api_showcase(studio: str, response: Response) -> dict:
+    if studio not in STUDIO_QUERIES:
+        raise HTTPException(404, f"Unknown studio: {studio}")
+    response.headers["Cache-Control"] = _SHOWCASE_CACHE_CONTROL
+
+    movie_lists, tv_lists, tv_all_lists = await _fetch_catalogs(STUDIO_QUERIES[studio])
+    own_titles = await get_items(studio)
+
+    catalog = with_in_list(_merge_catalog(movie_lists, tv_lists, tv_all_lists), own_titles)
+    upcoming, released = _split_by_release(catalog, datetime.now(UTC).strftime("%Y-%m-%d"))
+    new_seasons = await _new_seasons(_tracked_shows(tv_all_lists), own_titles)
     return {"upcoming": upcoming, "released": released, "new_seasons": new_seasons}

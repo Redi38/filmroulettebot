@@ -1,4 +1,4 @@
-from app.inmem import BoundedDict, TTLCache
+from app.inmem import BoundedDict, Cooldown, TTLCache
 
 
 class FakeClock:
@@ -115,3 +115,76 @@ def test_bounded_dict_behaves_like_a_dict():
     d.pop(1, None)
     d.clear()
     assert len(d) == 0
+
+
+class TestCooldown:
+    def make(self, seconds=10, **kwargs):
+        clock = FakeClock()
+        return Cooldown(seconds, clock=clock, **kwargs), clock
+
+    def test_an_unseen_key_is_free_even_at_clock_zero(self):
+        cooldown, clock = self.make()
+        clock.now = 0.0
+        assert cooldown.acquire("a") == 0.0
+
+    def test_a_second_acquire_returns_the_time_left(self):
+        cooldown, clock = self.make(10)
+        cooldown.acquire("a")
+        clock.now += 4
+        assert cooldown.acquire("a") == 6
+
+    def test_free_again_exactly_when_the_window_ends(self):
+        cooldown, clock = self.make(10)
+        cooldown.acquire("a")
+        clock.now += 10
+        assert cooldown.acquire("a") == 0.0
+
+    def test_a_refused_call_does_not_restart_the_window(self):
+        cooldown, clock = self.make(10)
+        cooldown.acquire("a")
+        clock.now += 9
+        assert cooldown.acquire("a") == 1  # refused
+        clock.now += 1
+        assert cooldown.acquire("a") == 0.0  # 10s after the *first* acquire
+
+    def test_a_granted_call_starts_a_fresh_window(self):
+        cooldown, clock = self.make(10)
+        cooldown.acquire("a")
+        clock.now += 10
+        cooldown.acquire("a")
+        assert cooldown.acquire("a") == 10
+
+    def test_keys_are_independent(self):
+        cooldown, _ = self.make()
+        cooldown.acquire("a")
+        assert cooldown.acquire("b") == 0.0
+
+    def test_memory_is_capped(self):
+        cooldown, clock = self.make(10, max_entries=3)
+        for i in range(10):
+            clock.now += 1
+            cooldown.acquire(i)
+        assert len(cooldown) == 3
+
+    def test_a_forgotten_key_is_simply_free(self):
+        cooldown, clock = self.make(100, max_entries=1)
+        cooldown.acquire("old")
+        cooldown.acquire("new")  # evicts "old"
+        assert cooldown.acquire("old") == 0.0
+
+    def test_clear_forgets_everything(self):
+        cooldown, _ = self.make()
+        cooldown.acquire("a")
+        cooldown.clear()
+        assert len(cooldown) == 0
+        assert cooldown.acquire("a") == 0.0
+
+    def test_default_clock_is_looked_up_at_call_time(self, monkeypatch):
+        import time
+
+        now = [500.0]
+        monkeypatch.setattr(time, "monotonic", lambda: now[0])
+        cooldown = Cooldown(10)
+        cooldown.acquire("a")
+        now[0] += 3
+        assert cooldown.acquire("a") == 7

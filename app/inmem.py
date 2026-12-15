@@ -7,7 +7,9 @@ each time. These two classes replace that:
 
 * ``TTLCache`` — entries expire after a time-to-live and the cache is capped.
 * ``BoundedDict`` — a dict capped at ``max_entries`` (oldest write evicted),
-  for state that has no natural expiry (cooldown timestamps, last picks).
+  for state that has no natural expiry (last picks, per-chat state).
+* ``Cooldown`` — a per-key rate limit ("not again for N seconds"), the
+  check the roll buttons and the web spin each used to write out by hand.
 
 Both are single-process and not thread-safe, which matches how they are used
 (one asyncio event loop).
@@ -99,3 +101,47 @@ class TTLCache[K: Hashable, V]:
 
     def __len__(self) -> int:
         return len(self._data)
+
+
+class Cooldown[K: Hashable]:
+    """Per-key "not again for ``seconds``" limiter.
+
+    ``acquire(key)`` is the whole interface: it returns ``0.0`` and starts a
+    new window when ``key`` is free, or the seconds still left when it is
+    not. A refused call never restarts the window, so a burst of taps during
+    the cooldown can't keep extending it. A key never seen before is free
+    (no dependence on how large the clock's value happens to be).
+
+    The clock is looked up on every call rather than bound at import, so
+    ``monkeypatch.setattr(time, "monotonic", ...)`` moves it in tests.
+    Memory is capped like a BoundedDict: with more than ``max_entries``
+    distinct keys the longest-idle ones are forgotten, which only ever
+    makes them free sooner.
+    """
+
+    def __init__(
+        self,
+        seconds: float,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+        *,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self._seconds = seconds
+        self._clock = clock
+        self._started: BoundedDict[K, float] = BoundedDict(max_entries)
+
+    def acquire(self, key: K) -> float:
+        now = self._clock() if self._clock else time.monotonic()
+        started = self._started.get(key)
+        if started is not None:
+            elapsed = now - started
+            if elapsed < self._seconds:
+                return self._seconds - elapsed
+        self._started[key] = now
+        return 0.0
+
+    def clear(self) -> None:
+        self._started.clear()
+
+    def __len__(self) -> int:
+        return len(self._started)

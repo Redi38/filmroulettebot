@@ -242,12 +242,12 @@ def test_random_spin_winner_card_matches_the_list_it_came_from(client):
 
 
 def test_random_spin_can_land_on_a_lot_and_shows_the_first_title_of_that_list(client):
-    from app.web.server.shared.spin_state import _last_spin_at
+    from app.web.server.shared.spin_state import _spin_cooldown
 
     _seed("marvel", "Железный человек", "Тор")
     seen = set()
     for _ in range(3):
-        _last_spin_at.clear()  # skip the per-client cooldown between spins
+        _spin_cooldown.clear()  # skip the per-client cooldown between spins
         body = client.post("/api/random-spin", json={}).json()
         seen.add((body["category"], body["original_title"]))
         assert body["wheel_pool"] == ["Marvel"]

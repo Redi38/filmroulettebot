@@ -11,7 +11,7 @@ from aiogram import Router
 from aiogram.types import InlineKeyboardMarkup
 
 from app.db.database import get_upcoming_movies
-from app.inmem import BoundedDict
+from app.inmem import BoundedDict, Cooldown
 from app.keyboards import DELETE_PAGE_SIZE, pagination_row, upcoming_menu_kb
 from app.utils import render_paginated_list
 
@@ -21,8 +21,8 @@ router = Router()
 _up_sel_title: BoundedDict[int, str] = BoundedDict()
 _check_cache: BoundedDict[int, list[dict[str, Any]]] = BoundedDict()
 
-_last_check_at: BoundedDict[int, float] = BoundedDict()
 CHECK_COOLDOWN = 60  # seconds
+_check_cooldown: Cooldown[int] = Cooldown(CHECK_COOLDOWN)
 
 
 async def _render_menu(page: int = 1) -> tuple[str, InlineKeyboardMarkup]:

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from app.inmem import DEFAULT_MAX_ENTRIES
 from app.web.server.shared.constants import CATEGORIES, ROULETTE_CATEGORIES, SPIN_COOLDOWN
 from app.web.server.shared.spin_state import (
-    _last_spin_at,
+    _spin_cooldown,
     build_random_wheel_pool,
     build_wheel_pool,
     check_spin_cooldown,
@@ -63,13 +63,13 @@ def test_spin_cooldown_allows_spin_again_once_elapsed(monkeypatch):
 def test_spin_cooldown_state_is_bounded(monkeypatch):
     # Regression guard for the unbounded-growth issue: hammering the
     # cooldown check with many distinct client IPs must not grow
-    # _last_spin_at past its cap.
+    # _spin_cooldown past its cap.
     fake_now = [0.0]
     monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
     for i in range(DEFAULT_MAX_ENTRIES + 500):
         fake_now[0] += SPIN_COOLDOWN + 0.01
         check_spin_cooldown(f"10.0.0.{i}")
-    assert len(_last_spin_at) <= DEFAULT_MAX_ENTRIES
+    assert len(_spin_cooldown) <= DEFAULT_MAX_ENTRIES
 
 
 # --- pick_title_for_client -----------------------------------------------------------

@@ -1,31 +1,27 @@
-"""In-memory per-client spin state: cooldown timestamps and last-picked
-titles, kept in bounded dicts (app/inmem.py) so a long-running process
+"""In-memory per-client spin state: the spin cooldown and last-picked
+titles, kept in bounded containers (app/inmem.py) so a long-running process
 can't grow this state without bound."""
 from __future__ import annotations
 
 import random
-import time
 from typing import NamedTuple
 
 from fastapi import HTTPException, Request
 
 from app.config import settings
-from app.inmem import BoundedDict
+from app.inmem import BoundedDict, Cooldown
 from app.services.titles import pick_title, pick_title_weighted, title_weights
 
 from .constants import CATEGORY_SHORT, RANDOM_WHEEL_POOL_SIZE, SPIN_COOLDOWN, WHEEL_POOL_SIZE
 
-_last_spin_at: BoundedDict[str, float] = BoundedDict()
+_spin_cooldown: Cooldown[str] = Cooldown(SPIN_COOLDOWN)
 _last_spin_title: BoundedDict[tuple[str, str], str] = BoundedDict()
 
 
 def check_spin_cooldown(client_ip: str) -> None:
-    now = time.monotonic()
-    elapsed = now - _last_spin_at.get(client_ip, 0.0)
-    if elapsed < SPIN_COOLDOWN:
-        wait = SPIN_COOLDOWN - elapsed
+    wait = _spin_cooldown.acquire(client_ip)
+    if wait > 0:
         raise HTTPException(429, f"Подожди {wait:.1f} сек. перед следующим роллом.")
-    _last_spin_at[client_ip] = now
 
 
 def client_ip(request: Request) -> str:

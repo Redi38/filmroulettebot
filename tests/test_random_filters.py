@@ -147,9 +147,9 @@ def test_empty_library_keeps_its_own_404_with_filters_on(client):
 def test_random_spin_honours_the_filters(client):
     _library(client)
     for _ in range(15):
-        from app.web.server.shared.spin_state import _last_spin_at
+        from app.web.server.shared.spin_state import _spin_cooldown
 
-        _last_spin_at.clear()
+        _spin_cooldown.clear()
         r = client.post("/api/random-spin", json={"films_only": True, "max_runtime": 120})
         assert r.status_code == 200, r.text
         assert r.json()["original_title"] in {"Short Film", "Short Cartoon", "Cartoon Show", "DC Show"}

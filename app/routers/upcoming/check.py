@@ -3,7 +3,6 @@ shows what's already out, and lets you move released ones straight into a catego
 """
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from aiogram import F
@@ -24,11 +23,10 @@ from app.services.tmdb import check_upcoming_released
 from app.utils import esc, safe_edit_text
 
 from .common import (
-    CHECK_COOLDOWN,
     _check_cache,
+    _check_cooldown,
     _days_label,
     _fmt_date,
-    _last_check_at,
     router,
 )
 
@@ -89,13 +87,10 @@ async def up_check(call: CallbackQuery) -> None:
     if not isinstance(call.message, Message):
         return
     user_id = call.from_user.id
-    now = time.monotonic()
-    elapsed = now - _last_check_at.get(user_id, 0.0)
-    if elapsed < CHECK_COOLDOWN:
-        wait = int(CHECK_COOLDOWN - elapsed)
-        await call.answer(f"⏱ Подождите {wait} сек. перед повторной проверкой.", show_alert=True)
+    wait = _check_cooldown.acquire(user_id)
+    if wait > 0:
+        await call.answer(f"⏱ Подождите {int(wait)} сек. перед повторной проверкой.", show_alert=True)
         return
-    _last_check_at[user_id] = now
 
     await call.answer()
     await safe_edit_text(call.message, "⏳ Проверяем по базе TMDb...", reply_markup=None)

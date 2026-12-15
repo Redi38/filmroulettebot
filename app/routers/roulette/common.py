@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 
 from aiogram import Router
 
 from app.db.database import get_item_is_series
-from app.inmem import BoundedDict
+from app.inmem import BoundedDict, Cooldown
 from app.services.card_data import resolve_card_data
 from app.services.titles import pick_title
 from app.utils import esc
@@ -22,22 +21,16 @@ router = Router()
 
 _full_title_cache: BoundedDict[tuple[int, int], str] = BoundedDict()
 
-_last_roll_at: BoundedDict[int, float] = BoundedDict()
 ROLL_COOLDOWN = 1.5  # seconds
+_roll_cooldown: Cooldown[int] = Cooldown(ROLL_COOLDOWN)
 
 _last_roll_title: BoundedDict[tuple[int, str], str] = BoundedDict()
 
 
 def _roll_on_cooldown(user_id: int) -> float:
-    """Returns remaining cooldown seconds (0 if not on cooldown). Updates the
-    timestamp as a side effect only when NOT on cooldown, so a burst of taps
-    during the cooldown window doesn't keep pushing the window forward."""
-    now = time.monotonic()
-    elapsed = now - _last_roll_at.get(user_id, 0.0)
-    if elapsed < ROLL_COOLDOWN:
-        return ROLL_COOLDOWN - elapsed
-    _last_roll_at[user_id] = now
-    return 0.0
+    """Remaining cooldown seconds, or 0.0 if the user may roll (which also
+    starts their next window; a refused tap never extends it)."""
+    return _roll_cooldown.acquire(user_id)
 
 
 def _resolve_title(chat_id: int, message_id: int, short_title: str) -> str:

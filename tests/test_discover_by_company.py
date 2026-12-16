@@ -165,3 +165,47 @@ async def test_result_is_cached_under_a_key_per_variant_even_when_empty(tmdb, kw
     tmdb.pages = {1: {"results": [], "total_pages": 1}}
     await mod.discover_by_company("DC Studios", **kwargs)
     assert tmdb.cache == {key: []}
+
+
+class TestTmdbFailuresAreNotCached:
+    """_get() returns None when TMDb is down or rate-limiting (after its
+    retries). That is not "the studio has nothing": caching it would hide the
+    studio's catalog for DISCOVER_CACHE_TTL (6 hours)."""
+
+    @pytest.mark.parametrize("failed_response", [None, {}])
+    async def test_a_failure_on_the_first_page_is_returned_but_not_cached(self, tmdb, failed_response):
+        tmdb.pages = {1: failed_response}
+        assert await mod.discover_by_company("X") == []
+        assert tmdb.cache == {}
+
+    async def test_a_failure_part_way_keeps_the_rows_but_does_not_cache_a_truncated_catalog(self, tmdb):
+        tmdb.pages = {1: {"results": [film(1)], "total_pages": 3}, 2: None}
+        rows = await mod.discover_by_company("X")
+        assert [r["id"] for r in rows] == [1]
+        assert tmdb.cache == {}
+
+    async def test_the_next_request_after_a_failure_retries_and_caches(self, tmdb):
+        tmdb.pages = {1: None}
+        assert await mod.discover_by_company("X") == []
+
+        tmdb.pages = {1: {"results": [film(1)], "total_pages": 1}}
+        rows = await mod.discover_by_company("X")
+        assert [r["id"] for r in rows] == [1]
+        assert list(tmdb.cache.values()) == [rows]
+
+    async def test_a_failure_while_tv_is_filtered_is_not_cached_either(self, tmdb):
+        tmdb.pages = {1: {"results": [tv(1)], "total_pages": 2}, 2: None}
+        rows = await mod.discover_by_company("X", media_type="tv")
+        assert [r["id"] for r in rows] == [1]
+        assert tmdb.cache == {}
+
+    async def test_a_genuinely_empty_catalog_is_still_cached(self, tmdb):
+        tmdb.pages = {1: {"results": [], "total_pages": 1}}
+        assert await mod.discover_by_company("X") == []
+        assert list(tmdb.cache.values()) == [[]]
+
+    async def test_stopping_at_the_page_cap_is_not_a_failure_and_is_cached(self, tmdb):
+        tmdb.pages = {p: {"results": [film(p)], "total_pages": 20} for p in range(1, 21)}
+        rows = await mod.discover_by_company("X")
+        assert len(rows) == mod.MAX_DISCOVER_PAGES
+        assert list(tmdb.cache.values()) == [rows]

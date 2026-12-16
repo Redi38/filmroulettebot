@@ -49,10 +49,16 @@ _TV_FIELDS = _Fields("name", "original_name", "first_air_date", "first_air_date"
 MAX_DISCOVER_PAGES = 5
 
 
-async def _fetch_catalog(company_id: int, media_type: str, fields: _Fields, date_filter: bool) -> list[dict[str, Any]]:
-    """Up to MAX_DISCOVER_PAGES pages of a company's discover results.
+async def _fetch_catalog(
+    company_id: int, media_type: str, fields: _Fields, date_filter: bool
+) -> tuple[list[dict[str, Any]], bool]:
+    """Up to MAX_DISCOVER_PAGES pages of a company's discover results, and
+    whether the walk finished cleanly.
 
-    A page that fails ends the walk; whatever was read before it is kept.
+    A page that fails (_get gives None once its retries are spent) ends the
+    walk early: whatever was read before it is kept, but the second value is
+    False so the caller knows the list may be short and must not be cached.
+    Reaching the last page, or the page cap, is a clean finish.
     """
     one_year_ago = (datetime.now(UTC) - timedelta(days=365)).strftime("%Y-%m-%d")
     results: list[dict[str, Any]] = []
@@ -65,11 +71,11 @@ async def _fetch_catalog(company_id: int, media_type: str, fields: _Fields, date
             params["sort_by"] = "popularity.desc"
         data = await _get(f"/discover/{media_type}", **params)
         if not data:
-            break
+            return results, False
         results.extend(data.get("results", []))
         if page >= (data.get("total_pages") or 1):
             break
-    return results
+    return results, True
 
 
 def _without_talk_and_kids(shows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -119,12 +125,20 @@ async def discover_by_company(
     if company_id is None:
         return []
 
-    results = await _fetch_catalog(company_id, media_type, fields, date_filter)
-    if not results:
+    results, complete = await _fetch_catalog(company_id, media_type, fields, date_filter)
+    if not complete:
+        logger.warning(
+            "TMDb discover/%s for company %r (id=%s) failed after %d result(s); not caching it",
+            media_type, name, company_id, len(results),
+        )
+    elif not results:
         logger.warning("TMDb discover/%s returned no results for company %r (id=%s)", media_type, name, company_id)
     if is_series:
         results = _without_talk_and_kids(results)
 
     out = [_listing_row(m, fields, is_series) for m in results if m.get(fields.date)]
-    await set_tmdb_cache(cache_key, out)
+    if complete:
+        # A failed or cut-short fetch is returned for this request but not
+        # remembered; caching it would hide the studio for DISCOVER_CACHE_TTL.
+        await set_tmdb_cache(cache_key, out)
     return out

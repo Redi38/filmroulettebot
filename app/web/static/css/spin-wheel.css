@@ -60,6 +60,11 @@ body.dock-ready .spin-controls-dock { opacity: 1; pointer-events: auto; }
   width: 0; min-width: 100%;
   font-size: 0.75rem; line-height: 1.25; font-weight: 500; color: var(--muted);
 }
+/* The body clips for its collapse animation, which also cut off the dropdowns
+   when the panel is short (a single list has no filters below them). Stop
+   clipping while one is open. The Лента bar keeps its own scrolling body and
+   positions the menu as fixed instead. */
+.spin-controls-dock.open > .filter-panel-body:has(.cat-select-dropdown.open) { overflow: visible; }
 /* "Все списки" is the only category with filters, so its summary can reach two
    lines; reserve both so toggling a filter doesn't make the dock jump. */
 .spin-settings-summary.is-roomy { min-height: 2.5em; }
@@ -570,11 +575,16 @@ body.dock-ready .wheel-audio-controls { opacity: 1; pointer-events: auto; }
   background: linear-gradient(135deg, var(--primary), var(--primary-2));
   border: 2px solid var(--border); z-index: 1;
 }
+/* Shares the bottom line and height of the History pill in the other corner
+   (history-panel.css), including the home-indicator inset on phones. */
 .wheel-count-label {
-  position: fixed; left: 12px; bottom: 12px; z-index: 5;
+  position: fixed; left: var(--history-corner); z-index: 5;
+  bottom: calc(var(--history-corner) + env(safe-area-inset-bottom, 0px));
+  height: var(--history-fab-h); box-sizing: border-box;
+  display: inline-flex; align-items: center;
   font-size: 1rem; font-weight: 700; color: var(--text);
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 10px; padding: 8px 14px; box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+  border-radius: 10px; padding: 0 14px; box-shadow: 0 6px 18px rgba(0,0,0,0.35);
 }
 @media (min-width: 900px) {
   .wheel-count-label { left: calc(var(--sidebar-w) + 16px); }

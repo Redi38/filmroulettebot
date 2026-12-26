@@ -16,7 +16,7 @@ from app.services.titles import norm_title
 
 from .cache_ttl import INFO_CACHE_TTL
 from .client import _get
-from .helpers import POSTER_LARGE, actors, best_match, genres, poster
+from .helpers import POSTER_LARGE, actors, best_match, genres, imdb_id, poster
 from .media_search import _search_cached
 
 MediaType = Literal["movie", "tv"]
@@ -55,7 +55,9 @@ async def get_media_info(media_type: MediaType, title: str) -> dict[str, Any] | 
         return None
     item_id = item["id"]
     endpoint = _ENDPOINT[media_type]
-    details = await _get(f"{endpoint}/{item_id}") or {}
+    # Movie details carry imdb_id themselves; tv needs it appended.
+    extra = {"append_to_response": "external_ids"} if media_type == "tv" else {}
+    details = await _get(f"{endpoint}/{item_id}", **extra) or {}
     credits = await _get(f"{endpoint}/{item_id}/credits") or {}
     result: dict[str, Any] = {
         "title": item.get(title_field),
@@ -65,6 +67,7 @@ async def get_media_info(media_type: MediaType, title: str) -> dict[str, Any] | 
         "poster_url": poster(item, POSTER_LARGE),
         "genres": genres(details),
         "actors": actors(credits),
+        "imdb_id": imdb_id(details),
     }
     if media_type == "tv":
         result["seasons"] = details.get("number_of_seasons") or "—"

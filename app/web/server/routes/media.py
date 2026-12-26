@@ -7,6 +7,7 @@ import re
 import httpx
 from fastapi import APIRouter, HTTPException, Response
 
+from app.services.omdb import get_rt_rating
 from app.services.tmdb import get_details_by_id
 from app.services.watch_link import find_watch_page_url
 from app.utils import build_watch_link
@@ -24,6 +25,7 @@ async def api_media_details(media_type: str, tmdb_id: int) -> dict:
     details = await get_details_by_id(tmdb_id, is_series=media_type == "tv")
     if not details:
         raise HTTPException(404, "Not found")
+    details["rt_rating"] = await get_rt_rating(details.get("imdb_id"))
     details["watch_link"] = await find_watch_page_url(details["title"]) or build_watch_link(details["title"])
     return details
 

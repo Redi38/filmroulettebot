@@ -4,6 +4,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     TOKEN: str
     TMDB_API_KEY: str
+    # Optional: adds the Rotten Tomatoes score to title cards.
+    OMDB_API_KEY: str = ""
     HISTORY_CLEAR_LIMIT: int = 10
     # How many picks per list the web UI keeps (the bot keeps HISTORY_CLEAR_LIMIT).
     # The history search and export are only as good as what is still stored.

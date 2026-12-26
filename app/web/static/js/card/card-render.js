@@ -7,6 +7,7 @@ import { reducedMotion } from "../core/motion.js";
 // Result card HTML rendering (poster, meta, actions).
 
 const CARD_ICON = {
+  tomato: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14" r="8"></circle><path d="M12 6V3"></path><path d="m8 5 4 3 4-3"></path></svg>`,
   star: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
   calendar: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>`,
   clock: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 16 14"></polyline></svg>`,
@@ -25,6 +26,18 @@ const CATEGORY_ICON = {movies: "clapper", cartoons: "camera", series: "tv", marv
 
 export function metaLine(icon, text) {
   return `<div class="meta"><span class="meta-icon">${CARD_ICON[icon]}</span><span>${text}</span></div>`;
+}
+
+// Tomatometer line, colored by score: under 50 red, 50–74 yellow, 75+ green.
+// `animate` opts into the same count-up as the main rating.
+export function rtRatingLine(value, animate) {
+  const score = parseInt(value, 10);
+  if (isNaN(score)) return "";
+  const tone = score >= 75 ? "rt-good" : score >= 50 ? "rt-mid" : "rt-bad";
+  const number = animate
+    ? `<span class="rating-value ${tone}" data-target="${score}">0</span>`
+    : `<span class="rating-value-static ${tone}">${score}</span>`;
+  return metaLine("tomato", `${number}%`);
 }
 
 export function renderCard(data, opts) {
@@ -61,6 +74,7 @@ export function renderCard(data, opts) {
         <div class="title copy-title" data-card-action="copy-title" title="Нажмите, чтобы скопировать">${escapeHtml(data.title)}</div>
         <span class="cat-badge">${CARD_ICON[CATEGORY_ICON[data.category] || "tag"]}${catLabel}</span>
         ${metaLine("star", rating)}
+        ${rtRatingLine(data.rt_rating, true)}
         ${metaLine("calendar", escapeHtml(humanizeShowcaseDate(String(data.release_date), false)))}
         ${extra}
         ${metaLine("tag", escapeHtml(data.genres))}

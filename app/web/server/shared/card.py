@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.db.database import get_item_is_series
 from app.services.card_data import resolve_card_data
+from app.services.omdb import get_rt_rating
 
 from .posters import FRANCHISE_CATEGORIES
 
@@ -37,6 +38,7 @@ async def card_data(cat: str, title: str, history_timestamp: float | None = None
         "overview": info.get("overview", ""),
         "release_date": info.get("release_date", "—"),
         "rating": rating,
+        "rt_rating": await get_rt_rating(info.get("imdb_id")),
         "genres": info.get("genres", "—"),
         "actors": info.get("actors", "—"),
         "runtime": info.get("runtime"),

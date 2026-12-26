@@ -245,6 +245,7 @@ python scripts/capture_screenshots.py spin-strip # or just the ones named
 | --- | --- | --- |
 | `TOKEN` | ✅ | Telegram bot token ([@BotFather](https://t.me/BotFather)) |
 | `TMDB_API_KEY` | ✅ | [TMDB](https://www.themoviedb.org/settings/api) API key |
+| `OMDB_API_KEY` | — | [OMDb](https://www.omdbapi.com/apikey.aspx) key; adds the Rotten Tomatoes score to title cards |
 | `HISTORY_CLEAR_LIMIT` | — | How many picks per list the Telegram bot keeps (default `10`) |
 | `WEB_HISTORY_LIMIT` | — | How many picks per list the website keeps — what the history search and export can reach (default `500`; movies and cartoons share one allowance) |
 | `DB_PATH` | — | SQLite database path (default `bot_data.db`) |

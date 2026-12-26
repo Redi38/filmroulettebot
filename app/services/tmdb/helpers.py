@@ -30,6 +30,12 @@ def best_match(results: list[dict[str, Any]], query: str, title_field: str = "ti
     return max(pool, key=lambda r: r.get("popularity") or 0)
 
 
+def imdb_id(details: dict) -> str | None:
+    """IMDb id from a details payload: top-level for movies, under
+    external_ids for tv."""
+    return details.get("imdb_id") or (details.get("external_ids") or {}).get("imdb_id") or None
+
+
 def best_trailer_url(videos: dict) -> str | None:
     results = videos.get("results") or []
     youtube = [v for v in results if v.get("site") == "YouTube"]

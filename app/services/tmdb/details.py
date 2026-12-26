@@ -10,7 +10,7 @@ from app.db.database import get_tmdb_cache, set_tmdb_cache
 
 from .cache_ttl import INFO_CACHE_TTL
 from .client import _get
-from .helpers import POSTER_LARGE, actors, best_trailer_url, genres, poster
+from .helpers import POSTER_LARGE, actors, best_trailer_url, genres, imdb_id, poster
 
 
 async def get_details_by_id(tmdb_id: int, is_series: bool) -> dict[str, Any] | None:
@@ -26,7 +26,8 @@ async def get_details_by_id(tmdb_id: int, is_series: bool) -> dict[str, Any] | N
     if cached is not None:
         return cached or None
 
-    details = await _get(f"/{kind}/{tmdb_id}")
+    extra = {"append_to_response": "external_ids"} if is_series else {}
+    details = await _get(f"/{kind}/{tmdb_id}", **extra)
     if not details:
         await set_tmdb_cache(cache_key, {})
         return None
@@ -45,6 +46,7 @@ async def get_details_by_id(tmdb_id: int, is_series: bool) -> dict[str, Any] | N
         "poster_url": poster(details, POSTER_LARGE),
         "genres": genres(details),
         "actors": actors(credits),
+        "imdb_id": imdb_id(details),
         "trailer_url": best_trailer_url(videos),
     }
     if is_series:

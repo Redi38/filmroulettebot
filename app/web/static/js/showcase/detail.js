@@ -1,4 +1,4 @@
-import { metaLine } from "../card/card-render.js";
+import { metaLine, rtRatingLine } from "../card/card-render.js";
 import { api } from "../core/api.js";
 import { skeletonDetailHtml } from "../core/skeleton.js";
 import { errorHtml, escapeHtml } from "../core/utils.js";
@@ -51,6 +51,7 @@ function renderShowcaseDetail(data, item) {
   return `
     <div class="showcase-detail-body">
       ${metaLine("star", rating)}
+      ${rtRatingLine(data.rt_rating, false)}
       ${extra}
       ${metaLine("tag", escapeHtml(data.genres || "—"))}
       ${metaLine("users", escapeHtml(data.actors || "—"))}

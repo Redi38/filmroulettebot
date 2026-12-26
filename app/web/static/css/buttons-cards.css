@@ -175,7 +175,11 @@ html.vt-section::view-transition-new(main-content) {
 .meta { color: color-mix(in srgb, var(--text) 55%, var(--muted) 45%); font-size: 0.94rem; font-weight: 500; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
 .meta-icon { display: inline-flex; flex-shrink: 0; opacity: 1; color: var(--primary-text); }
 .meta-icon svg { display: block; }
-.rating-value { font-weight: 800; color: var(--primary-text); font-size: 1.05em; }
+.rating-value, .rating-value-static { font-weight: 800; color: var(--primary-text); font-size: 1.05em; }
+/* Rotten Tomatoes score bands; two classes so they beat the accent color above. */
+.meta .rt-good { color: var(--success); }
+.meta .rt-mid { color: #facc15; }
+.meta .rt-bad { color: var(--danger); }
 .overview { margin-top: 10px; line-height: 1.55; }
 .auto-watch-hint {
   margin-top: 6px; font-size: 0.78rem; color: var(--muted); min-height: 1.2em;

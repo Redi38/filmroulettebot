@@ -8,7 +8,7 @@ from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 
 from app.db.database import get_items, save_history
 from app.keyboards import (
@@ -20,6 +20,7 @@ from app.keyboards import (
     main_kb,
     spin_kb,
 )
+from app.routers.guard import MessageCallback
 
 from .common import (
     _build_card,
@@ -73,9 +74,7 @@ async def random_start(msg: Message) -> None:
 
 
 @router.callback_query(SpinCB.filter())
-async def spin_cb(call: CallbackQuery, callback_data: SpinCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def spin_cb(call: MessageCallback, callback_data: SpinCB) -> None:
     user_id = call.from_user.id
     wait = _roll_on_cooldown(user_id)
     if wait > 0:
@@ -89,9 +88,7 @@ async def spin_cb(call: CallbackQuery, callback_data: SpinCB) -> None:
 
 
 @router.callback_query(RerollCB.filter())
-async def reroll_cb(call: CallbackQuery, callback_data: RerollCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def reroll_cb(call: MessageCallback, callback_data: RerollCB) -> None:
     user_id = call.from_user.id
     wait = _roll_on_cooldown(user_id)
     if wait > 0:

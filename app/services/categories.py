@@ -25,3 +25,5 @@ CATEGORY_SHORT_LABELS: dict[str, str] = {
     "marvel": "Marvel",
 }
 
+# Studio lists: films and shows side by side, so a title alone doesn't say which it is.
+FRANCHISE_CATEGORIES = ("dc", "marvel")

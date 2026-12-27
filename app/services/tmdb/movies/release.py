@@ -11,7 +11,7 @@ from app.db.database import get_tmdb_cache, set_tmdb_cache
 from ..cache_ttl import SEARCH_CACHE_TTL
 from ..client import _get
 from ..helpers import POSTER_ROW, poster
-from .search import _search_movie_cached
+from ..media_search import _search_cached
 
 
 async def _get_digital_release_date(movie_id: int) -> str | None:
@@ -57,7 +57,7 @@ async def check_upcoming_released(titles: list[str]) -> dict[str, list]:
     not_yet: list[dict] = []
     no_info: list[str] = []
     for title in titles:
-        data = await _search_movie_cached(title)
+        data = await _search_cached("movie", title)
         if not data or not data.get("results"):
             no_info.append(title)
             continue

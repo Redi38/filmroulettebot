@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Any
 
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.services.tmdb import get_movie_info, get_series_info
 from app.services.watch_link import find_watch_page_url
 from app.utils import build_watch_link
@@ -34,7 +35,7 @@ async def _fetch_tmdb_info(category: str, title: str, is_series: bool | None = N
     try:
         if category == "series":
             return await asyncio.wait_for(get_series_info(title), timeout=TMDB_TIMEOUT) or {}
-        if category in ("dc", "marvel"):
+        if category in FRANCHISE_CATEGORIES:
             first, second = (
                 (get_series_info, get_movie_info) if is_series else (get_movie_info, get_series_info)
             )

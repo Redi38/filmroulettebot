@@ -100,14 +100,10 @@ export async function loadList(page) {
   // there's no stale content to fade out — fading it to 0 in the same tick
   // would hide it before the browser ever paints it (see loadShowcase()).
   const containerFadeOutPromise = isFreshView ? Promise.resolve() : fadeOut(container);
-  // featured is only ever touched in the fresh+featured-cat branch above
-  // (skeleton just inserted at full opacity) or left untouched — never
-  // holding stale content to fade out, so there's nothing to await here.
-  const featuredFadeOutPromise = Promise.resolve();
 
   try {
     const [featuredCard, data] = await Promise.all([
-      featuredPromise, itemsPromise, containerFadeOutPromise, featuredFadeOutPromise,
+      featuredPromise, itemsPromise, containerFadeOutPromise,
     ]);
     if (isStale()) return;
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 
 from app.db.database import add_item, get_items, item_exists
 from app.keyboards import (
@@ -24,6 +24,8 @@ from app.keyboards import (
     pagination_row,
     spin_kb,
 )
+from app.routers.guard import MessageCallback
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.states import AddItemStates
 from app.utils import (
     esc,
@@ -46,9 +48,7 @@ async def _render_edit_menu(cat: str, page: int) -> tuple[str, int]:
 
 
 @router.callback_query(EditMenuCB.filter())
-async def edit_menu_cb(call: CallbackQuery, callback_data: EditMenuCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def edit_menu_cb(call: MessageCallback, callback_data: EditMenuCB) -> None:
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     text, total_pages = await _render_edit_menu(cat, 1)
@@ -57,9 +57,7 @@ async def edit_menu_cb(call: CallbackQuery, callback_data: EditMenuCB) -> None:
 
 
 @router.callback_query(PageCB.filter(F.scope.startswith("editlist_")))
-async def edit_menu_page(call: CallbackQuery, callback_data: PageCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def edit_menu_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
     code = callback_data.scope.removeprefix("editlist_")
     cat = CODE_TO_CAT.get(code)
@@ -71,9 +69,7 @@ async def edit_menu_page(call: CallbackQuery, callback_data: PageCB) -> None:
 
 
 @router.callback_query(AddItemCB.filter())
-async def add_item_start(call: CallbackQuery, callback_data: AddItemCB, state: FSMContext) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def add_item_start(call: MessageCallback, callback_data: AddItemCB, state: FSMContext) -> None:
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
@@ -88,9 +84,7 @@ async def add_item_start(call: CallbackQuery, callback_data: AddItemCB, state: F
 
 
 @router.callback_query(CancelAddCB.filter(F.code != ""))
-async def cancel_add(call: CallbackQuery, callback_data: CancelAddCB, state: FSMContext) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def cancel_add(call: MessageCallback, callback_data: CancelAddCB, state: FSMContext) -> None:
     await call.answer()
     await state.clear()
     cat = CODE_TO_CAT.get(callback_data.code)
@@ -102,9 +96,7 @@ async def cancel_add(call: CallbackQuery, callback_data: CancelAddCB, state: FSM
 
 
 @router.callback_query(BackMainCB.filter(F.target.in_({"main", "sp__m", "sp__c", "sp__s", "sp__dc", "sp__mv"})))
-async def back_main(call: CallbackQuery, callback_data: BackMainCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def back_main(call: MessageCallback, callback_data: BackMainCB) -> None:
     await call.answer()
     target = callback_data.target
     if target == "main":
@@ -152,11 +144,11 @@ async def handle_pending_add(msg: Message, state: FSMContext) -> None:
 
     if await item_exists(cat, title):
         ru = CAT_RU.get(cat, cat)
-        kb = edit_menu_kb(cat) if cat in ("dc", "marvel") else spin_kb(cat)
+        kb = edit_menu_kb(cat) if cat in FRANCHISE_CATEGORIES else spin_kb(cat)
         await msg.answer(f"⚠ «{esc(title)}» уже есть в списке «{ru}».", reply_markup=kb)
         return
 
     await add_item(cat, title)
     ru = CAT_RU.get(cat, cat)
-    kb = edit_menu_kb(cat) if cat in ("dc", "marvel") else spin_kb(cat)
+    kb = edit_menu_kb(cat) if cat in FRANCHISE_CATEGORIES else spin_kb(cat)
     await msg.answer(f"✅ <b>{esc(title)}</b> добавлен в «{ru}».", reply_markup=kb)

@@ -23,13 +23,12 @@ import asyncio
 import logging
 
 from app.db.database import delete_tmdb_cache, get_tmdb_cache, get_tmdb_cache_many, set_tmdb_cache
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.services.titles import norm_title
 from app.services.tmdb import get_details_by_id, get_movie_info, get_series_info
 from app.services.tmdb.media_search import MediaType, search_cache_key, search_completed
 
 logger = logging.getLogger(__name__)
-
-FRANCHISE_CATEGORIES = ("dc", "marvel")
 
 # tmdb_cache key prefixes: get_movie_info / get_series_info store under these.
 _MOVIE = "movie_info"
@@ -57,7 +56,7 @@ _backfill_inflight: set[tuple[str, str]] = set()
 _backfill_tasks: set[asyncio.Task] = set()
 
 # The cached poster_url is the w500 one built for the big result card, but a
-# wheel segment is a thin wedge — see helpers.POSTER_LARGE vs POSTER_CARD. A
+# wheel segment is a thin wedge — see helpers.POSTER_LARGE. A
 # wheel can carry 40+ posters at once, so ask TMDb for the medium size.
 # A cold wheel can miss on every one of its 40+ segments. Fire a real TMDb
 # lookup for a handful per call rather than all of them at once: the pool is
@@ -315,3 +314,24 @@ async def cache_info_by_id(title: str, tmdb_id: int, is_series: bool) -> None:
     if not info:
         return
     await set_tmdb_cache(_cache_key(_SERIES if is_series else _MOVIE, title), info)
+
+
+async def attach_posters(cat: str, items: list[dict], is_series_by_title: dict[str, bool | None]) -> None:
+    """Set `poster_url` and `no_poster` on list rows, in place.
+
+    Posters are read from cache only (one batched query); a miss schedules a
+    background TMDb resolve so the next load has it. A blank slot is either
+    that pending lookup or "TMDb has no poster", and only the latter is
+    flagged as `no_poster`.
+    """
+    posters = await lookup_poster_info_many(cat, list(is_series_by_title.items()))
+    for item in items:
+        info = posters.get(item["title"])
+        item["poster_url"] = info["poster_url"] if info else None
+        if not item["poster_url"]:
+            schedule_poster_backfill(cat, item["title"], is_series_by_title[item["title"]])
+    no_poster = await lookup_no_poster_many(
+        cat, [(i["title"], is_series_by_title[i["title"]]) for i in items if not i["poster_url"]]
+    )
+    for item in items:
+        item["no_poster"] = item["title"] in no_poster

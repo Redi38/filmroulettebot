@@ -9,7 +9,6 @@ from .items import (
     get_items,
     get_items_with_ids,
     item_exists_other_id,
-    rename_item,
     rename_item_by_id,
 )
 
@@ -32,10 +31,6 @@ async def delete_upcoming_movie(title: str) -> None:
 
 async def delete_upcoming_movie_by_id(item_id: int) -> None:
     await delete_item_by_id("upcoming_movies", item_id)
-
-
-async def rename_upcoming_movie(old_title: str, new_title: str) -> None:
-    await rename_item("upcoming_movies", old_title, new_title)
 
 
 async def rename_upcoming_movie_by_id(item_id: int, new_title: str) -> bool:

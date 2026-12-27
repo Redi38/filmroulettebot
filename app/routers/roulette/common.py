@@ -12,12 +12,15 @@ from aiogram import Router
 
 from app.db.database import get_item_is_series
 from app.inmem import BoundedDict, Cooldown
+from app.routers.guard import require_message
 from app.services.card_data import resolve_card_data
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.services.titles import pick_title
 from app.utils import esc
 
 logger = logging.getLogger(__name__)
 router = Router()
+require_message(router)
 
 _full_title_cache: BoundedDict[tuple[int, int], str] = BoundedDict()
 
@@ -61,7 +64,7 @@ async def _build_card(category: str, title: str) -> tuple[str, str, str | None]:
     # Same reason as the web card (app/web/server/shared/card.py): a
     # dc/marvel row can be a film or a show under one name, so pass the flag
     # the user's pick recorded rather than letting the lookup guess.
-    is_series = await get_item_is_series(category, title) if category in ("dc", "marvel") else None
+    is_series = await get_item_is_series(category, title) if category in FRANCHISE_CATEGORIES else None
     data = await resolve_card_data(category, title, is_series)
     info = data["info"]
     display_title = data["title"]

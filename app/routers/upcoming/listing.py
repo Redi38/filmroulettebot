@@ -7,7 +7,7 @@ from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 
 from app.db.database import (
     add_upcoming_movie,
@@ -26,6 +26,7 @@ from app.keyboards import (
     upcoming_delete_kb,
     upcoming_menu_kb,
 )
+from app.routers.guard import MessageCallback
 from app.states import UpcomingStates
 from app.utils import esc, safe_edit_text
 
@@ -56,9 +57,7 @@ async def add_upcoming_cmd(msg: Message) -> None:
 
 
 @router.callback_query(UpcomingMoveCB.filter(F.action == "del"))
-async def up_delete_menu(call: CallbackQuery) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_delete_menu(call: MessageCallback) -> None:
     items = await get_upcoming_movies()
     if not items:
         await call.answer("❌ Нет ожидаемых фильмов.", show_alert=True)
@@ -68,9 +67,7 @@ async def up_delete_menu(call: CallbackQuery) -> None:
 
 
 @router.callback_query(UpcomingAddCB.filter())
-async def up_add_start(call: CallbackQuery, state: FSMContext) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_add_start(call: MessageCallback, state: FSMContext) -> None:
     await call.answer()
     await state.set_state(UpcomingStates.waiting_title)
     await safe_edit_text(call.message,
@@ -81,9 +78,7 @@ async def up_add_start(call: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.callback_query(CancelAddCB.filter(F.code == ""))
-async def cancel_upcoming_add(call: CallbackQuery, state: FSMContext) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def cancel_upcoming_add(call: MessageCallback, state: FSMContext) -> None:
     await call.answer()
     await state.clear()
     text, kb = await _render_menu()
@@ -91,9 +86,7 @@ async def cancel_upcoming_add(call: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.callback_query(UpcomingDeleteOneCB.filter())
-async def up_delete_one(call: CallbackQuery, callback_data: UpcomingDeleteOneCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_delete_one(call: MessageCallback, callback_data: UpcomingDeleteOneCB) -> None:
     items = await get_upcoming_movies()
     if not (0 <= callback_data.idx < len(items)):
         await call.answer("Ошибка выбора.", show_alert=True)
@@ -113,9 +106,7 @@ async def up_delete_one(call: CallbackQuery, callback_data: UpcomingDeleteOneCB)
 
 
 @router.callback_query(PageCB.filter(F.scope == "updel"))
-async def up_delete_page(call: CallbackQuery, callback_data: PageCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_delete_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
     items = await get_upcoming_movies()
     if not items:
@@ -129,18 +120,14 @@ async def up_delete_page(call: CallbackQuery, callback_data: PageCB) -> None:
 
 
 @router.callback_query(BackMainCB.filter(F.target == "up"))
-async def up_back_to_menu(call: CallbackQuery) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_back_to_menu(call: MessageCallback) -> None:
     await call.answer()
     text, kb = await _render_menu()
     await safe_edit_text(call.message, text, reply_markup=kb)
 
 
 @router.callback_query(PageCB.filter(F.scope == "up"))
-async def up_page(call: CallbackQuery, callback_data: PageCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
     text, kb = await _render_menu(callback_data.page)
     await safe_edit_text(call.message, text, reply_markup=kb)

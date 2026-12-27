@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException
 
+from app.services.titles import norm_title
+
 from .constants import CATEGORIES, ROULETTE_CATEGORIES
 
 
@@ -66,7 +68,8 @@ async def validate_rename(
         return False
     if not await exists_fn(old_title):
         raise HTTPException(404, f"«{old_title}» не найден(а)")
-    if await exists_fn(new_title):
+    # A case-only rename finds the row being renamed, which is not a conflict.
+    if norm_title(new_title) != norm_title(old_title) and await exists_fn(new_title):
         raise HTTPException(409, conflict_msg or f"«{new_title}» уже добавлен(а) в «{category_label}»")
     return True
 

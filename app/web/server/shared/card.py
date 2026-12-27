@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from app.db.database import get_item_is_series
 from app.services.card_data import resolve_card_data
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.services.omdb import get_rt_rating
-
-from .posters import FRANCHISE_CATEGORIES
 
 
 async def card_data(cat: str, title: str, history_timestamp: float | None = None) -> dict:

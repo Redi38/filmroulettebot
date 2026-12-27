@@ -52,10 +52,8 @@ def best_trailer_url(videos: dict) -> str | None:
 # full-size poster into a 46x68px showcase row.
 #   w185 — list/showcase rows (list-row-poster, showcase-poster,
 #          add-search-poster: all well under 150px wide)
-#   w342 — medium card-sized renders
 #   w500 — only the large result/info card (.poster, ~280px wide)
 POSTER_ROW = "w185"
-POSTER_CARD = "w342"
 POSTER_LARGE = "w500"
 
 

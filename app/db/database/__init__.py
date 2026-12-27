@@ -48,7 +48,6 @@ from .upcoming import (
     delete_upcoming_movie_by_id,
     get_upcoming_movies,
     get_upcoming_movies_with_ids,
-    rename_upcoming_movie,
     rename_upcoming_movie_by_id,
     upcoming_title_taken_by_other,
 )
@@ -97,7 +96,6 @@ __all__ = [
     "add_upcoming_movie",
     "delete_upcoming_movie",
     "delete_upcoming_movie_by_id",
-    "rename_upcoming_movie",
     "rename_upcoming_movie_by_id",
     "upcoming_title_taken_by_other",
     "SKIP_SCOPES",

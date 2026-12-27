@@ -7,8 +7,8 @@ import asyncio
 from typing import Any
 
 from ..helpers import POSTER_ROW, best_match, poster
+from ..media_search import _search_cached
 from .episodes import get_season_finale_date, get_tv_next_episode
-from .search import _search_tv_cached
 
 
 async def get_tracked_series_status(titles: list[str]) -> list[dict[str, Any]]:
@@ -19,7 +19,7 @@ async def get_tracked_series_status(titles: list[str]) -> list[dict[str, Any]]:
     so "no news yet" is still worth showing rather than being filtered out."""
 
     async def _resolve(title: str) -> dict[str, Any]:
-        data = await _search_tv_cached(title)
+        data = await _search_cached("tv", title)
         results = (data or {}).get("results") or []
         series = best_match(results, title, title_field="name") if results else None
         if series is None or not series.get("id"):

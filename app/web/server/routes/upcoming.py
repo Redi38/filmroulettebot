@@ -19,11 +19,9 @@ from app.services.tmdb import check_upcoming_released, search_movie_suggestions
 
 from ..shared.bodies import DeleteByIdBody, MoveBody, PosterRetryResponse, RenameByIdBody, TitleBody
 from ..shared.posters import (
-    lookup_no_poster_many,
-    lookup_poster_info_many,
+    attach_posters,
     refresh_poster_after_rename,
     retry_poster,
-    schedule_poster_backfill,
 )
 from ..shared.validation import add_or_conflict, check_category, validate_rename_by_id
 
@@ -33,21 +31,8 @@ router = APIRouter()
 @router.get("/api/upcoming")
 async def api_upcoming() -> dict:
     items = await get_upcoming_movies_with_ids(with_added_at=True)
-    # Cache-only poster lookup (same as the category lists); a miss schedules a
-    # background TMDb resolve so the next load has it.
-    posters = await lookup_poster_info_many("movies", [(i["title"], None) for i in items])
-    for item in items:
-        info = posters.get(item["title"])
-        item["poster_url"] = info["poster_url"] if info else None
-        if not item["poster_url"]:
-            schedule_poster_backfill("movies", item["title"])
-    # Only label titles TMDb is known to have no poster for, not ones whose
-    # lookup is still pending (see api_items in items.py).
-    no_poster = await lookup_no_poster_many(
-        "movies", [(i["title"], None) for i in items if not i["poster_url"]]
-    )
-    for item in items:
-        item["no_poster"] = item["title"] in no_poster
+    # The upcoming list is films only, so it shares the "movies" poster cache.
+    await attach_posters("movies", items, {i["title"]: None for i in items})
     return {"items": items}
 
 

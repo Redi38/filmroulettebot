@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, Message
 
 from app.db.database import add_item, delete_item
 from app.keyboards import (
@@ -13,6 +12,7 @@ from app.keyboards import (
     SequelYesCB,
     sequel_kb,
 )
+from app.routers.guard import MessageCallback
 from app.services.titles import next_sequel_title
 from app.utils import esc, safe_edit_any
 
@@ -20,9 +20,7 @@ from .common import _full_title_cache, _resolve_title, logger, router
 
 
 @router.callback_query(ConfirmCB.filter())
-async def confirm_cb(call: CallbackQuery, callback_data: ConfirmCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def confirm_cb(call: MessageCallback, callback_data: ConfirmCB) -> None:
     await call.answer()
 
     cat = CODE_TO_CAT[callback_data.code]
@@ -49,9 +47,7 @@ async def confirm_cb(call: CallbackQuery, callback_data: ConfirmCB) -> None:
 
 
 @router.callback_query(SequelYesCB.filter())
-async def sequel_yes(call: CallbackQuery, callback_data: SequelYesCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def sequel_yes(call: MessageCallback, callback_data: SequelYesCB) -> None:
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     chat_id = call.message.chat.id
@@ -73,9 +69,7 @@ async def sequel_yes(call: CallbackQuery, callback_data: SequelYesCB) -> None:
 
 
 @router.callback_query(SequelNoCB.filter())
-async def sequel_no(call: CallbackQuery, callback_data: SequelNoCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def sequel_no(call: MessageCallback, callback_data: SequelNoCB) -> None:
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)

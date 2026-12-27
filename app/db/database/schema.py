@@ -210,6 +210,16 @@ def _backup_path() -> Path:
     return path if not path.exists() else path.with_name(f"{path.name}-{int(time.time())}")
 
 
+def _list_tables_sql() -> str:
+    """CREATE TABLE statements for the title lists, which all share one shape."""
+    return "".join(
+        f"CREATE TABLE IF NOT EXISTS {table} ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, "
+        "is_series INTEGER, position INTEGER, added_at REAL);"
+        for table in NOCASE_TABLES
+    )
+
+
 async def init_db() -> None:
     """Create tables and run migrations."""
     async with conn() as db:
@@ -245,6 +255,7 @@ async def init_db() -> None:
             await _migrate_add_added_at(db, table)
         await db.commit()
 
+        await db.executescript(_list_tables_sql())
         await db.executescript(
             """
             CREATE TABLE IF NOT EXISTS history (
@@ -258,14 +269,6 @@ async def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_history_user_category_ts
                 ON history (user_id, category, timestamp);
-
-            CREATE TABLE IF NOT EXISTS movies        (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS cartoons      (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS series        (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS dc            (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS marvel        (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS upcoming_movies (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
-            CREATE TABLE IF NOT EXISTS tracked_series  (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE NOT NULL COLLATE UNICODE_NOCASE, is_series INTEGER, position INTEGER, added_at REAL);
 
             CREATE TABLE IF NOT EXISTS tmdb_cache (
                 cache_key TEXT PRIMARY KEY,

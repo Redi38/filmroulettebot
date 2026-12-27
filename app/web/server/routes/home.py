@@ -16,9 +16,10 @@ import random
 from fastapi import APIRouter, HTTPException
 
 from app.db.database import get_items_with_ids, item_exists
+from app.services.categories import FRANCHISE_CATEGORIES
 
 from ..shared.card import card_data
-from ..shared.posters import FRANCHISE_CATEGORIES, lookup_poster_info_many
+from ..shared.posters import lookup_poster_info_many
 from ..shared.validation import check_category
 
 router = APIRouter()

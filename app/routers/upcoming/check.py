@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from aiogram import F
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import InlineKeyboardMarkup
 
 from app.db.database import add_item, delete_upcoming_movie, get_upcoming_movies
 from app.keyboards import (
@@ -18,6 +18,7 @@ from app.keyboards import (
     released_move_to_kb,
     upcoming_menu_kb,
 )
+from app.routers.guard import MessageCallback
 from app.services.titles import norm_title
 from app.services.tmdb import check_upcoming_released
 from app.utils import esc, safe_edit_text
@@ -83,9 +84,7 @@ async def _check_text_and_kb(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
 
 
 @router.callback_query(UpcomingMoveCB.filter(F.action == "check"))
-async def up_check(call: CallbackQuery) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_check(call: MessageCallback) -> None:
     user_id = call.from_user.id
     wait = _check_cooldown.acquire(user_id)
     if wait > 0:
@@ -100,9 +99,7 @@ async def up_check(call: CallbackQuery) -> None:
 
 
 @router.callback_query(UpcomingCheckMoveCB.filter())
-async def up_check_pick(call: CallbackQuery, callback_data: UpcomingCheckMoveCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_check_pick(call: MessageCallback, callback_data: UpcomingCheckMoveCB) -> None:
     cache = _check_cache.get(call.message.chat.id, [])
     idx = callback_data.title_idx
     if not (0 <= idx < len(cache)):
@@ -118,9 +115,7 @@ async def up_check_pick(call: CallbackQuery, callback_data: UpcomingCheckMoveCB)
 
 
 @router.callback_query(UpcomingCheckMoveToCB.filter())
-async def up_check_move_to(call: CallbackQuery, callback_data: UpcomingCheckMoveToCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def up_check_move_to(call: MessageCallback, callback_data: UpcomingCheckMoveToCB) -> None:
     cache = _check_cache.get(call.message.chat.id, [])
     idx = callback_data.title_idx
     if not (0 <= idx < len(cache)):

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 
 from app.db.database import get_items
 from app.keyboards import NoopCB, PageCB, edit_menu_kb, pagination_row
+from app.routers.guard import ANY_MESSAGE, MessageCallback, require_message
+from app.services.categories import FRANCHISE_CATEGORIES
 from app.utils import render_paginated_list, safe_edit_text
 
 router = Router()
+require_message(router)
 
 _TITLES = {"dc": "🦇 DC", "marvel": "🕷 Marvel"}
 
@@ -35,10 +38,8 @@ async def marvel_cmd(msg: Message) -> None:
     await msg.answer(text, reply_markup=edit_menu_kb("marvel", row))
 
 
-@router.callback_query(PageCB.filter(F.scope.in_(("dc", "marvel"))))
-async def dc_marvel_page(call: CallbackQuery, callback_data: PageCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+@router.callback_query(PageCB.filter(F.scope.in_(FRANCHISE_CATEGORIES)))
+async def dc_marvel_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
     cat = callback_data.scope
     text, total_pages = await _render(cat, callback_data.page)
@@ -46,6 +47,6 @@ async def dc_marvel_page(call: CallbackQuery, callback_data: PageCB) -> None:
     await safe_edit_text(call.message, text, reply_markup=edit_menu_kb(cat, row))
 
 
-@router.callback_query(NoopCB.filter())
-async def noop_cb(call: CallbackQuery) -> None:
+@router.callback_query(NoopCB.filter(), flags={ANY_MESSAGE: True})
+async def noop_cb(call: MessageCallback) -> None:
     await call.answer()

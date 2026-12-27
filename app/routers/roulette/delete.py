@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from aiogram import F
-from aiogram.types import CallbackQuery, Message
 
 from app.db.database import delete_item, get_items
 from app.keyboards import (
@@ -14,15 +13,14 @@ from app.keyboards import (
     delete_list_kb,
     edit_menu_kb,
 )
+from app.routers.guard import MessageCallback
 from app.utils import esc, safe_edit_text
 
 from .common import router
 
 
 @router.callback_query(DeleteMenuCB.filter())
-async def delete_menu(call: CallbackQuery, callback_data: DeleteMenuCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def delete_menu(call: MessageCallback, callback_data: DeleteMenuCB) -> None:
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
@@ -34,9 +32,7 @@ async def delete_menu(call: CallbackQuery, callback_data: DeleteMenuCB) -> None:
 
 
 @router.callback_query(PageCB.filter(F.scope.startswith("del_")))
-async def delete_list_page(call: CallbackQuery, callback_data: PageCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def delete_list_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
     code = callback_data.scope.removeprefix("del_")
     cat = CODE_TO_CAT.get(code)
@@ -55,9 +51,7 @@ async def delete_list_page(call: CallbackQuery, callback_data: PageCB) -> None:
 
 
 @router.callback_query(DeleteItemCB.filter())
-async def delete_item_cb(call: CallbackQuery, callback_data: DeleteItemCB) -> None:
-    if not isinstance(call.message, Message):
-        return
+async def delete_item_cb(call: MessageCallback, callback_data: DeleteItemCB) -> None:
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
     items = await get_items(cat)

@@ -13,10 +13,12 @@ from aiogram.types import InlineKeyboardMarkup
 from app.db.database import get_upcoming_movies
 from app.inmem import BoundedDict, Cooldown
 from app.keyboards import DELETE_PAGE_SIZE, pagination_row, upcoming_menu_kb
+from app.routers.guard import require_message
 from app.utils import render_paginated_list
 
 logger = logging.getLogger(__name__)
 router = Router()
+require_message(router)
 
 _up_sel_title: BoundedDict[int, str] = BoundedDict()
 _check_cache: BoundedDict[int, list[dict[str, Any]]] = BoundedDict()

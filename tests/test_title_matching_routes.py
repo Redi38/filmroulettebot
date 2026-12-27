@@ -14,7 +14,6 @@ pytestmark = pytest.mark.usefixtures("db_path")
 def client(initialized_db, monkeypatch):
     # Listing a page schedules a TMDb poster lookup for every title it has
     # no cached poster for; these tests are about the search, not TMDb.
-    monkeypatch.setattr("app.web.server.routes.items.schedule_poster_backfill", lambda *a, **k: None)
     from app.web.server import app
 
     with TestClient(app) as c:

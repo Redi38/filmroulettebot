@@ -11,7 +11,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from app.services.categories import CATEGORY_SHORT_LABELS
+from app.services.categories import CATEGORY_SHORT_LABELS, FRANCHISE_CATEGORIES
 from app.utils import paginate
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ def edit_menu_kb(cat: str, page_row: list[InlineKeyboardButton] | None = None) -
         rows.append(page_row)
     rows.append([styled_btn("➕ Добавить", AddItemCB(code=code).pack(), "success"),
                  styled_btn("➖ Удалить", DeleteMenuCB(code=code).pack(), "danger")])
-    if cat not in ("dc", "marvel"):
+    if cat not in FRANCHISE_CATEGORIES:
         rows.append(_back_row(BackMainCB(target=f"sp__{code}").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

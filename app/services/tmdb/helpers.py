@@ -70,6 +70,28 @@ def actors(credits: dict) -> str:
     return ", ".join(a["name"] for a in credits.get("cast", [])[:3]) or "—"
 
 
+def info_card(source: dict, details: dict, credits: dict, is_series: bool) -> dict[str, Any]:
+    """The info card for one title. `source` supplies the title, overview, date,
+    rating and poster: a search hit, or the details payload itself. Genres,
+    IMDb id and length always come from `details`, actors from `credits`."""
+    card: dict[str, Any] = {
+        "title": source.get("name" if is_series else "title"),
+        "overview": source.get("overview") or "Описание недоступно.",
+        "release_date": source.get("first_air_date" if is_series else "release_date") or "—",
+        "rating": round(source["vote_average"], 1) if source.get("vote_average") else "—",
+        "poster_url": poster(source, POSTER_LARGE),
+        "genres": genres(details),
+        "actors": actors(credits),
+        "imdb_id": imdb_id(details),
+    }
+    if is_series:
+        card["seasons"] = details.get("number_of_seasons") or "—"
+        card["episodes"] = details.get("number_of_episodes") or "—"
+    else:
+        card["runtime"] = details.get("runtime") or "—"
+    return card
+
+
 def format_movie_results(results: list[dict]) -> list[dict[str, Any]]:
     """Normalize a raw TMDb movie result list into the shape the web/bot
     layers expect, deduplicating by id and dropping undated entries."""

@@ -16,7 +16,7 @@ from app.services.titles import norm_title
 
 from .cache_ttl import INFO_CACHE_TTL
 from .client import _get
-from .helpers import POSTER_LARGE, actors, best_match, genres, imdb_id, poster
+from .helpers import best_match, info_card
 from .media_search import _search_cached
 
 MediaType = Literal["movie", "tv"]
@@ -30,7 +30,6 @@ MediaType = Literal["movie", "tv"]
 _ENDPOINT = {"movie": "/movie", "tv": "/tv"}
 _CACHE_PREFIX = {"movie": "movie_info", "tv": "series_info"}
 _TITLE_FIELD = {"movie": "title", "tv": "name"}
-_DATE_FIELD = {"movie": "release_date", "tv": "first_air_date"}
 
 
 async def get_media_info(media_type: MediaType, title: str) -> dict[str, Any] | None:
@@ -59,21 +58,7 @@ async def get_media_info(media_type: MediaType, title: str) -> dict[str, Any] | 
     extra = {"append_to_response": "external_ids"} if media_type == "tv" else {}
     details = await _get(f"{endpoint}/{item_id}", **extra) or {}
     credits = await _get(f"{endpoint}/{item_id}/credits") or {}
-    result: dict[str, Any] = {
-        "title": item.get(title_field),
-        "overview": item.get("overview") or "Описание недоступно.",
-        "release_date": item.get(_DATE_FIELD[media_type]) or "—",
-        "rating": round(item["vote_average"], 1) if item.get("vote_average") else "—",
-        "poster_url": poster(item, POSTER_LARGE),
-        "genres": genres(details),
-        "actors": actors(credits),
-        "imdb_id": imdb_id(details),
-    }
-    if media_type == "tv":
-        result["seasons"] = details.get("number_of_seasons") or "—"
-        result["episodes"] = details.get("number_of_episodes") or "—"
-    else:
-        result["runtime"] = details.get("runtime") or "—"
+    result = info_card(item, details, credits, is_series=media_type == "tv")
 
     await set_tmdb_cache(cache_key, result)
     return result

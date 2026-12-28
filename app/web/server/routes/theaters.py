@@ -5,6 +5,7 @@ settings used here (e.g. the local-only filter) live in settings.py."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -73,43 +74,69 @@ _PROCESSED_CACHE_TTL = 300
 _processed_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(ttl=_PROCESSED_CACHE_TTL, max_entries=16)
 
 
-async def _get_processed_now_playing(hide_local_only: bool) -> list[dict[str, Any]]:
-    key = f"now_playing:{hide_local_only}"
+async def _processed_listing(
+    key: str,
+    fetch: Callable[[], Awaitable[list[dict[str, Any]]]],
+    released_since: str,
+    hide_local_only: bool,
+    enrich: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+) -> list[dict[str, Any]]:
+    """One theatrical listing, ready for per-user filtering: fetched, cut to
+    release dates from `released_since`, optionally stripped of local-only
+    titles and enriched, then cached under `key`."""
     cached = _processed_cache.get(key)
     if cached is not None:
         return cached
 
-    now_playing = await get_now_playing()
-    cutoff = (datetime.now(UTC) - timedelta(days=NOW_PLAYING_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
-    now_playing = [m for m in now_playing if m.get("release_date", "") >= cutoff]
+    movies = [m for m in await fetch() if m.get("release_date", "") >= released_since]
     if hide_local_only:
-        now_playing = await filter_globally_released(now_playing)
+        movies = await filter_globally_released(movies)
+    if enrich:
+        await enrich(movies)
 
-    with_id = [m for m in now_playing if m.get("id")]
-    digitally_released = await asyncio.gather(
-        *(is_digitally_released(m["id"], m["release_date"]) for m in with_id)
-    )
-    for m, flag in zip(with_id, digitally_released):
+    _processed_cache.set(key, movies)
+    return movies
+
+
+async def _flag_digital_releases(movies: list[dict[str, Any]]) -> None:
+    with_id = [m for m in movies if m.get("id")]
+    flags = await asyncio.gather(*(is_digitally_released(m["id"], m["release_date"]) for m in with_id))
+    for m, flag in zip(with_id, flags):
         m["digitally_released"] = flag
 
-    _processed_cache.set(key, now_playing)
-    return now_playing
+
+def _days_ago(days: int) -> str:
+    return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+async def _get_processed_now_playing(hide_local_only: bool) -> list[dict[str, Any]]:
+    return await _processed_listing(
+        f"now_playing:{hide_local_only}",
+        get_now_playing,
+        _days_ago(NOW_PLAYING_MAX_AGE_DAYS),
+        hide_local_only,
+        enrich=_flag_digital_releases,
+    )
 
 
 async def _get_processed_upcoming(hide_local_only: bool) -> list[dict[str, Any]]:
-    key = f"upcoming:{hide_local_only}"
-    cached = _processed_cache.get(key)
-    if cached is not None:
-        return cached
+    return await _processed_listing(
+        f"upcoming:{hide_local_only}", get_upcoming_theatrical, _days_ago(0), hide_local_only
+    )
 
-    upcoming = await get_upcoming_theatrical()
-    today = datetime.now(UTC).strftime("%Y-%m-%d")
-    upcoming = [m for m in upcoming if m.get("release_date", "") >= today]
-    if hide_local_only:
-        upcoming = await filter_globally_released(upcoming)
 
-    _processed_cache.set(key, upcoming)
-    return upcoming
+def _filter_digital(movies: list[dict[str, Any]], digital: str) -> list[dict[str, Any]]:
+    """"Уже в цифре" / "Только в кино"; `digital` is one of DIGITAL_FILTERS."""
+    if digital == "all":
+        return movies
+    wanted = digital == "digital"
+    return [m for m in movies if bool(m.get("digitally_released")) is wanted]
+
+
+def _column(name: str, movies: list[dict[str, Any]], page: int, order: str) -> dict[str, Any]:
+    """The response fields for one of the two theatrical columns."""
+    items, page, total_pages = _page(movies, page, order)
+    return {name: items, f"{name}_page": page, f"{name}_total_pages": total_pages, f"{name}_total": len(movies)}
 
 
 @router.get("/api/theaters")
@@ -170,25 +197,11 @@ async def api_theaters(
         upcoming, own=own_upcoming, skipped=skipped_upcoming, added=added
     )
 
-    # "Уже в цифре" / "Только в кино" is a now-playing-only distinction:
-    # nothing in the upcoming column has a digital release yet by
-    # definition, so the filter deliberately doesn't touch that list.
-    if digital == "digital":
-        now_playing = [m for m in now_playing if m.get("digitally_released")]
-    elif digital == "cinema":
-        now_playing = [m for m in now_playing if not m.get("digitally_released")]
-
-    now_playing_items, now_playing_page, now_playing_total_pages = _page(now_playing, now_playing_page, order)
-    upcoming_items, upcoming_page, upcoming_total_pages = _page(upcoming, upcoming_page, order)
+    # The digital filter is now-playing only: nothing in the upcoming column
+    # has a digital release yet by definition.
     return {
-        "now_playing": now_playing_items,
-        "now_playing_page": now_playing_page,
-        "now_playing_total_pages": now_playing_total_pages,
-        "now_playing_total": len(now_playing),
-        "upcoming": upcoming_items,
-        "upcoming_page": upcoming_page,
-        "upcoming_total_pages": upcoming_total_pages,
-        "upcoming_total": len(upcoming),
+        **_column("now_playing", _filter_digital(now_playing, digital), now_playing_page, order),
+        **_column("upcoming", upcoming, upcoming_page, order),
     }
 
 

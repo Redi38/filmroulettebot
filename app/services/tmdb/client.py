@@ -14,6 +14,10 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# httpx logs every request's full URL at INFO, and both TMDb and OMDb take
+# their API key in the query string.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 BASE_URL = "https://api.themoviedb.org/3"
 _KEY = settings.TMDB_API_KEY
 
@@ -47,16 +51,23 @@ async def close_client() -> None:
         _client = None
 
 
+def _redact(value: object) -> str:
+    """`value` as text for a log line, with the API key masked: httpx errors
+    quote the full request URL."""
+    text = str(value)
+    return text.replace(_KEY, "***") if _KEY else text
+
+
 async def _get(path: str, **params: Any) -> dict[str, Any] | None:
-    params["api_key"] = _KEY
     params.setdefault("language", "ru-RU")
+    query = {**params, "api_key": _KEY}
     url = f"{BASE_URL}{path}"
 
     client = _get_client()
     for attempt in range(1, _MAX_RETRIES + 1):
         try:
             async with _semaphore:
-                resp = await client.get(url, params=params)
+                resp = await client.get(url, params=query)
 
             if resp.status_code in _RETRYABLE_STATUSES and attempt < _MAX_RETRIES:
                 retry_after = resp.headers.get("Retry-After")
@@ -77,19 +88,19 @@ async def _get(path: str, **params: Any) -> dict[str, Any] | None:
                 delay = _BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(0, 0.5)
                 logger.warning(
                     "TMDb network error on %s (attempt %s/%s): %s",
-                    path, attempt, _MAX_RETRIES, exc,
+                    path, attempt, _MAX_RETRIES, _redact(exc),
                 )
                 await asyncio.sleep(delay)
                 continue
-            logger.warning("TMDb request failed after %s attempts: %s %s – %s", _MAX_RETRIES, path, params, exc)
+            logger.warning("TMDb request failed after %s attempts: %s %s – %s", _MAX_RETRIES, path, _redact(params), _redact(exc))
             return None
 
         except httpx.HTTPStatusError as exc:
-            logger.warning("TMDb request failed: %s %s – %s", path, params, exc)
+            logger.warning("TMDb request failed: %s %s – %s", path, _redact(params), _redact(exc))
             return None
 
         except Exception as exc:
-            logger.warning("TMDb request failed: %s %s – %s", path, params, exc)
+            logger.warning("TMDb request failed: %s %s – %s", path, _redact(params), _redact(exc))
             return None
 
     return None

@@ -4,7 +4,7 @@ from __future__ import annotations
 from aiogram import F
 from aiogram.types import Message
 
-from app.db.database import add_item, delete_upcoming_movie, get_upcoming_movies
+from app.db.database import get_upcoming_movies, move_upcoming_movie
 from app.keyboards import (
     CAT_RU,
     CODE_TO_CAT,
@@ -59,8 +59,7 @@ async def up_move_to(call: MessageCallback, callback_data: UpcomingMoveTargetCB)
         await call.answer("Не выбран фильм.", show_alert=True)
         return
     await call.answer()
-    await add_item(target_cat, title)
-    await delete_upcoming_movie(title)
+    await move_upcoming_movie(title, target_cat)
     await safe_edit_text(call.message, f"✅ <b>{esc(title)}</b> перенесён в {ru}.", reply_markup=upcoming_menu_kb())
 
 

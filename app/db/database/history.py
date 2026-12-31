@@ -62,42 +62,22 @@ async def save_history(
     has its own). `limit` defaults to HISTORY_CLEAR_LIMIT; the web UI passes its
     own, much larger WEB_HISTORY_LIMIT."""
     film_cats = ("movies", "cartoons")
+    cats = film_cats if category in film_cats else (category,)
+    where = f"user_id = ? AND category IN ({','.join('?' * len(cats))})"
     limit = settings.HISTORY_CLEAR_LIMIT if limit is None else limit
 
     async with conn() as db:
-        if category in film_cats:
-            async with db.execute(
-                "SELECT COUNT(*) FROM history WHERE user_id = ? AND category IN (?,?)",
-                (user_id, *film_cats),
-            ) as cur:
-                row = await cur.fetchone()
-                count = row[0] if row else 0
-        else:
-            async with db.execute(
-                "SELECT COUNT(*) FROM history WHERE user_id = ? AND category = ?",
-                (user_id, category),
-            ) as cur:
-                row = await cur.fetchone()
-                count = row[0] if row else 0
+        async with db.execute(f"SELECT COUNT(*) FROM history WHERE {where}", (user_id, *cats)) as cur:
+            row = await cur.fetchone()
+        count = row[0] if row else 0
 
         if count >= limit:
-            excess = count - limit + 1
-            if category in film_cats:
-                await db.execute(
-                    "DELETE FROM history WHERE id IN ("
-                    "  SELECT id FROM history WHERE user_id = ? AND category IN (?,?)"
-                    "  ORDER BY timestamp ASC LIMIT ?"
-                    ")",
-                    (user_id, *film_cats, excess),
-                )
-            else:
-                await db.execute(
-                    "DELETE FROM history WHERE id IN ("
-                    "  SELECT id FROM history WHERE user_id = ? AND category = ?"
-                    "  ORDER BY timestamp ASC LIMIT ?"
-                    ")",
-                    (user_id, category, excess),
-                )
+            await db.execute(
+                "DELETE FROM history WHERE id IN ("
+                f"  SELECT id FROM history WHERE {where} ORDER BY timestamp ASC LIMIT ?"
+                ")",
+                (user_id, *cats, count - limit + 1),
+            )
 
         ts = time.time()
         await db.execute(

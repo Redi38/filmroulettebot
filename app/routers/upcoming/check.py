@@ -8,7 +8,7 @@ from typing import Any
 from aiogram import F
 from aiogram.types import InlineKeyboardMarkup
 
-from app.db.database import add_item, delete_upcoming_movie, get_upcoming_movies
+from app.db.database import get_upcoming_movies, move_upcoming_movie
 from app.keyboards import (
     CODE_TO_CAT,
     UpcomingCheckMoveCB,
@@ -127,8 +127,7 @@ async def up_check_move_to(call: MessageCallback, callback_data: UpcomingCheckMo
     title = str(entry["title"])
     target_cat = CODE_TO_CAT[callback_data.code]
 
-    await add_item(target_cat, title)
-    await delete_upcoming_movie(title)
+    await move_upcoming_movie(title, target_cat)
 
     _check_cache[call.message.chat.id] = [e for i, e in enumerate(cache) if i != idx]
     new_cache = _check_cache[call.message.chat.id]

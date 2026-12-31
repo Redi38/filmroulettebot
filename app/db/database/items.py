@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 
+import aiosqlite
+
 from .connection import check_table, conn, read_conn, retry_on_lock
 
 
@@ -129,14 +131,21 @@ async def add_item(table: str, title: str, is_series: bool | None = None) -> Non
     if not title:
         raise ValueError("Title cannot be empty.")
     async with conn() as db:
-        async with db.execute(f"SELECT COALESCE(MAX(position), 0) FROM {table}") as cur:
-            row = await cur.fetchone()
-        next_position = (row[0] if row else 0) + 1
-        await db.execute(
-            f"INSERT OR IGNORE INTO {table} (title, is_series, position, added_at) VALUES (?, ?, ?, ?)",
-            (title, None if is_series is None else int(is_series), next_position, time.time()),
-        )
+        await insert_item(db, table, title, is_series)
         await db.commit()
+
+
+async def insert_item(db: aiosqlite.Connection, table: str, title: str, is_series: bool | None = None) -> None:
+    """Append an already-stripped, non-empty title to `table` unless it is
+    there already. Doesn't commit, so it can be one step of a larger
+    transaction. `table` must have passed check_table()."""
+    async with db.execute(f"SELECT COALESCE(MAX(position), 0) FROM {table}") as cur:
+        row = await cur.fetchone()
+    next_position = (row[0] if row else 0) + 1
+    await db.execute(
+        f"INSERT OR IGNORE INTO {table} (title, is_series, position, added_at) VALUES (?, ?, ?, ?)",
+        (title, None if is_series is None else int(is_series), next_position, time.time()),
+    )
 
 
 @retry_on_lock

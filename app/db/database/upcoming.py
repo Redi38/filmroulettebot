@@ -2,12 +2,14 @@
 upcoming_movies table."""
 from __future__ import annotations
 
+from .connection import check_table, conn, retry_on_lock
 from .items import (
     add_item,
     delete_item,
     delete_item_by_id,
     get_items,
     get_items_with_ids,
+    insert_item,
     item_exists_other_id,
     rename_item_by_id,
 )
@@ -27,6 +29,27 @@ async def add_upcoming_movie(title: str) -> None:
 
 async def delete_upcoming_movie(title: str) -> None:
     await delete_item("upcoming_movies", title)
+
+
+@retry_on_lock
+async def move_upcoming_movie(title: str, table: str) -> None:
+    """Move a title from the upcoming list to `table` in one transaction, so a
+    failure can't leave it in both lists. A title already in `table` is only
+    removed from the upcoming list."""
+    check_table(table)
+    title = title.strip()
+    if not title:
+        raise ValueError("Title cannot be empty.")
+    async with conn() as db:
+        try:
+            await insert_item(db, table, title)
+            await db.execute("DELETE FROM upcoming_movies WHERE title = ?", (title,))
+            await db.commit()
+        except BaseException:
+            # The connection is shared: an uncommitted insert would otherwise
+            # be committed by whoever writes next.
+            await db.rollback()
+            raise
 
 
 async def delete_upcoming_movie_by_id(item_id: int) -> None:

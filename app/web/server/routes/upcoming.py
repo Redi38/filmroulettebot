@@ -5,13 +5,12 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from app.db.database import (
-    add_item,
     add_upcoming_movie,
-    delete_upcoming_movie,
     delete_upcoming_movie_by_id,
     get_upcoming_movies,
     get_upcoming_movies_with_ids,
     item_exists,
+    move_upcoming_movie,
     rename_upcoming_movie_by_id,
     upcoming_title_taken_by_other,
 )
@@ -85,8 +84,7 @@ async def api_upcoming_rename(body: RenameByIdBody) -> dict:
 @router.post("/api/upcoming/move")
 async def api_upcoming_move(body: MoveBody) -> dict:
     check_category(body.category)
-    await add_item(body.category, body.title)
-    await delete_upcoming_movie(body.title)
+    await move_upcoming_movie(body.title, body.category)
     return {"ok": True}
 
 

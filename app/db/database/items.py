@@ -156,6 +156,15 @@ async def delete_item(table: str, title: str) -> None:
         await db.commit()
 
 
+async def get_item_title(table: str, item_id: int) -> str | None:
+    """The row's current title, or None if it no longer exists."""
+    check_table(table)
+    async with read_conn() as db:
+        async with db.execute(f"SELECT title FROM {table} WHERE id = ?", (item_id,)) as cur:
+            row = await cur.fetchone()
+    return row[0] if row else None
+
+
 @retry_on_lock
 async def delete_item_by_id(table: str, item_id: int) -> None:
     check_table(table)

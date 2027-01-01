@@ -8,7 +8,7 @@ from typing import Any
 from aiogram import F
 from aiogram.types import InlineKeyboardMarkup
 
-from app.db.database import get_upcoming_movies, move_upcoming_movie
+from app.db.database import get_item_title, get_upcoming_movies_with_ids, move_upcoming_movie
 from app.keyboards import (
     CODE_TO_CAT,
     UpcomingCheckMoveCB,
@@ -33,13 +33,15 @@ from .common import (
 
 
 async def _check_text_and_kb(chat_id: int) -> tuple[str, InlineKeyboardMarkup]:
-    items = await get_upcoming_movies()
+    rows = await get_upcoming_movies_with_ids()
+    items = [row["title"] for row in rows]
     if not items:
         return "❌ Список ожидаемых пуст.", upcoming_menu_kb()
 
     result = await check_upcoming_released(items)
 
-    released: list[dict[str, Any]] = result.get("released", [])
+    ids = {row["title"]: row["id"] for row in rows}
+    released: list[dict[str, Any]] = [{**e, "id": ids[e["title"]]} for e in result.get("released", [])]
     not_yet: list[dict[str, Any]] = result.get("not_yet", [])
     no_info: list[str] = result.get("no_info", [])
 
@@ -100,36 +102,29 @@ async def up_check(call: MessageCallback) -> None:
 
 @router.callback_query(UpcomingCheckMoveCB.filter())
 async def up_check_pick(call: MessageCallback, callback_data: UpcomingCheckMoveCB) -> None:
-    cache = _check_cache.get(call.message.chat.id, [])
-    idx = callback_data.title_idx
-    if not (0 <= idx < len(cache)):
+    title = await get_item_title("upcoming_movies", callback_data.item_id)
+    if title is None:
         await call.answer("Список устарел, нажмите 'Проверить' снова.", show_alert=True)
         return
     await call.answer()
-    entry = cache[idx]
-    title = str(entry["title"])
     await safe_edit_text(call.message,
         f"📤 Куда перенести вышедший фильм <b>{esc(title)}</b>?",
-        reply_markup=released_move_to_kb(idx)
+        reply_markup=released_move_to_kb(callback_data.item_id)
     )
 
 
 @router.callback_query(UpcomingCheckMoveToCB.filter())
 async def up_check_move_to(call: MessageCallback, callback_data: UpcomingCheckMoveToCB) -> None:
-    cache = _check_cache.get(call.message.chat.id, [])
-    idx = callback_data.title_idx
-    if not (0 <= idx < len(cache)):
+    title = await get_item_title("upcoming_movies", callback_data.item_id)
+    if title is None:
         await call.answer("Список устарел, обновите.", show_alert=True)
         return
     await call.answer()
 
-    entry = cache[idx]
-    title = str(entry["title"])
-    target_cat = CODE_TO_CAT[callback_data.code]
+    await move_upcoming_movie(title, CODE_TO_CAT[callback_data.code])
 
-    await move_upcoming_movie(title, target_cat)
-
-    _check_cache[call.message.chat.id] = [e for i, e in enumerate(cache) if i != idx]
+    cache = _check_cache.get(call.message.chat.id, [])
+    _check_cache[call.message.chat.id] = [e for e in cache if e["id"] != callback_data.item_id]
     new_cache = _check_cache[call.message.chat.id]
 
     if new_cache:

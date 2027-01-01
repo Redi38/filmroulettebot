@@ -30,16 +30,16 @@ class ConfirmCB(CallbackData, prefix="cf"): code: str; title: str
 class EditMenuCB(CallbackData, prefix="em"): code: str
 class AddItemCB(CallbackData, prefix="ad"): code: str
 class DeleteMenuCB(CallbackData, prefix="dlm"): code: str
-class DeleteItemCB(CallbackData, prefix="del"): code: str; idx: int; page: int = 1
+class DeleteItemCB(CallbackData, prefix="delid"): code: str; item_id: int; page: int = 1
 class SequelYesCB(CallbackData, prefix="sqy"): code: str; title: str
 class SequelNoCB(CallbackData, prefix="sqn"): code: str; title: str
 class BackMainCB(CallbackData, prefix="bk"): target: str
 class UpcomingMoveCB(CallbackData, prefix="up"): action: str
-class UpcomingSelectCB(CallbackData, prefix="upsel"): idx: int
-class UpcomingDeleteOneCB(CallbackData, prefix="updel"): idx: int; page: int = 1
-class UpcomingMoveTargetCB(CallbackData, prefix="upmv"): code: str
-class UpcomingCheckMoveCB(CallbackData, prefix="upck"): title_idx: int
-class UpcomingCheckMoveToCB(CallbackData, prefix="upckmv"): title_idx: int; code: str
+class UpcomingSelectCB(CallbackData, prefix="upselid"): item_id: int
+class UpcomingDeleteOneCB(CallbackData, prefix="updelid"): item_id: int; page: int = 1
+class UpcomingMoveTargetCB(CallbackData, prefix="upmvid"): item_id: int; code: str
+class UpcomingCheckMoveCB(CallbackData, prefix="upckid"): item_id: int
+class UpcomingCheckMoveToCB(CallbackData, prefix="upckmvid"): item_id: int; code: str
 class UpcomingAddCB(CallbackData, prefix="upadd"): pass
 class CancelAddCB(CallbackData, prefix="cnadd"): code: str
 class PageCB(CallbackData, prefix="pg"): scope: str; page: int
@@ -118,13 +118,12 @@ def edit_menu_kb(cat: str, page_row: list[InlineKeyboardButton] | None = None) -
 
 DELETE_PAGE_SIZE = 30
 
-def delete_list_kb(cat: str, items: list[str], page: int = 1) -> InlineKeyboardMarkup:
+def delete_list_kb(cat: str, items: list[dict], page: int = 1) -> InlineKeyboardMarkup:
     code = CAT_TO_CODE[cat]
     page_items, page, total_pages = paginate(items, page, page_size=DELETE_PAGE_SIZE)
-    start = (page - 1) * DELETE_PAGE_SIZE
     rows = [
-        [styled_btn(f"🗑 {item[:60]}", DeleteItemCB(code=code, idx=start + i, page=page).pack(), "danger")]
-        for i, item in enumerate(page_items)
+        [styled_btn(f"🗑 {item['title'][:60]}", DeleteItemCB(code=code, item_id=item["id"], page=page).pack(), "danger")]
+        for item in page_items
     ]
     row = pagination_row(f"del_{code}", page, total_pages)
     if row:
@@ -151,12 +150,11 @@ def upcoming_menu_kb(page_row: list[InlineKeyboardButton] | None = None) -> Inli
     rows.append(_back_row(BackMainCB(target="main").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def upcoming_list_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
+def upcoming_list_kb(items: list[dict], page: int = 1) -> InlineKeyboardMarkup:
     page_items, page, total_pages = paginate(items, page, page_size=DELETE_PAGE_SIZE)
-    start = (page - 1) * DELETE_PAGE_SIZE
     rows = [
-        [styled_btn(f"📂 {title[:60]}", UpcomingSelectCB(idx=start + i).pack(), "primary")]
-        for i, title in enumerate(page_items)
+        [styled_btn(f"📂 {item['title'][:60]}", UpcomingSelectCB(item_id=item["id"]).pack(), "primary")]
+        for item in page_items
     ]
     row = pagination_row("upmove", page, total_pages)
     if row:
@@ -164,12 +162,11 @@ def upcoming_list_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
     rows.append(_back_row(BackMainCB(target="up").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def upcoming_delete_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
+def upcoming_delete_kb(items: list[dict], page: int = 1) -> InlineKeyboardMarkup:
     page_items, page, total_pages = paginate(items, page, page_size=DELETE_PAGE_SIZE)
-    start = (page - 1) * DELETE_PAGE_SIZE
     rows = [
-        [styled_btn(f"🗑 {title[:60]}", UpcomingDeleteOneCB(idx=start + i, page=page).pack(), "danger")]
-        for i, title in enumerate(page_items)
+        [styled_btn(f"🗑 {item['title'][:60]}", UpcomingDeleteOneCB(item_id=item["id"], page=page).pack(), "danger")]
+        for item in page_items
     ]
     row = pagination_row("updel", page, total_pages)
     if row:
@@ -177,23 +174,23 @@ def upcoming_delete_kb(items: list[str], page: int = 1) -> InlineKeyboardMarkup:
     rows.append(_back_row(BackMainCB(target="up").pack()))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def upcoming_targets_kb(back_page: int = 1) -> InlineKeyboardMarkup:
+def upcoming_targets_kb(item_id: int, back_page: int = 1) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [styled_btn("🎬 Фильмы", UpcomingMoveTargetCB(code="m").pack(), "primary"),
-         styled_btn("🎥 Мульты", UpcomingMoveTargetCB(code="c").pack(), "success"),
-         styled_btn("📺 Сериалы", UpcomingMoveTargetCB(code="s").pack(), "primary")],
+        [styled_btn("🎬 Фильмы", UpcomingMoveTargetCB(item_id=item_id, code="m").pack(), "primary"),
+         styled_btn("🎥 Мульты", UpcomingMoveTargetCB(item_id=item_id, code="c").pack(), "success"),
+         styled_btn("📺 Сериалы", UpcomingMoveTargetCB(item_id=item_id, code="s").pack(), "primary")],
         _back_row(PageCB(scope="upmove", page=back_page).pack())
     ])
 
 def released_check_kb(released_items: list[dict]) -> InlineKeyboardMarkup:
-    rows = [[styled_btn(f"🟢 {item['tmdb_title'][:50]}", UpcomingCheckMoveCB(title_idx=i).pack(), "success")] for i, item in enumerate(released_items)]
+    rows = [[styled_btn(f"🟢 {item['tmdb_title'][:50]}", UpcomingCheckMoveCB(item_id=item["id"]).pack(), "success")] for item in released_items]
     rows.append(_back_row(BackMainCB(target="up").pack(), text="⬅️ К списку ожидаемых"))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def released_move_to_kb(idx: int) -> InlineKeyboardMarkup:
+def released_move_to_kb(item_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [styled_btn("🎬 В Фильмы", UpcomingCheckMoveToCB(title_idx=idx, code="m").pack(), "primary"),
-         styled_btn("🎥 В Мульты", UpcomingCheckMoveToCB(title_idx=idx, code="c").pack(), "success"),
-         styled_btn("📺 В Сериалы", UpcomingCheckMoveToCB(title_idx=idx, code="s").pack(), "primary")],
+        [styled_btn("🎬 В Фильмы", UpcomingCheckMoveToCB(item_id=item_id, code="m").pack(), "primary"),
+         styled_btn("🎥 В Мульты", UpcomingCheckMoveToCB(item_id=item_id, code="c").pack(), "success"),
+         styled_btn("📺 В Сериалы", UpcomingCheckMoveToCB(item_id=item_id, code="s").pack(), "primary")],
         _back_row(UpcomingMoveCB(action="check").pack())
     ])

@@ -7,12 +7,13 @@ from aiogram import F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from app.db.database import (
     add_upcoming_movie,
-    delete_upcoming_movie,
-    get_upcoming_movies,
+    delete_upcoming_movie_by_id,
+    get_item_title,
+    get_upcoming_movies_with_ids,
     item_exists,
 )
 from app.keyboards import (
@@ -58,7 +59,7 @@ async def add_upcoming_cmd(msg: Message) -> None:
 
 @router.callback_query(UpcomingMoveCB.filter(F.action == "del"))
 async def up_delete_menu(call: MessageCallback) -> None:
-    items = await get_upcoming_movies()
+    items = await get_upcoming_movies_with_ids()
     if not items:
         await call.answer("❌ Нет ожидаемых фильмов.", show_alert=True)
         return
@@ -87,15 +88,14 @@ async def cancel_upcoming_add(call: MessageCallback, state: FSMContext) -> None:
 
 @router.callback_query(UpcomingDeleteOneCB.filter())
 async def up_delete_one(call: MessageCallback, callback_data: UpcomingDeleteOneCB) -> None:
-    items = await get_upcoming_movies()
-    if not (0 <= callback_data.idx < len(items)):
-        await call.answer("Ошибка выбора.", show_alert=True)
+    title = await get_item_title("upcoming_movies", callback_data.item_id)
+    if title is None:
+        await call.answer("⚠ Уже удалено. Откройте список заново.", show_alert=True)
         return
     await call.answer()
-    title = items[callback_data.idx]
-    await delete_upcoming_movie(title)
+    await delete_upcoming_movie_by_id(callback_data.item_id)
 
-    items = await get_upcoming_movies()
+    items = await get_upcoming_movies_with_ids()
     if items:
         await safe_edit_text(call.message,
             f"🗑 <b>{esc(title)}</b> удалён.\n\nУдалить ещё:",
@@ -108,7 +108,7 @@ async def up_delete_one(call: MessageCallback, callback_data: UpcomingDeleteOneC
 @router.callback_query(PageCB.filter(F.scope == "updel"))
 async def up_delete_page(call: MessageCallback, callback_data: PageCB) -> None:
     await call.answer()
-    items = await get_upcoming_movies()
+    items = await get_upcoming_movies_with_ids()
     if not items:
         await safe_edit_text(call.message, "Список ожидаемых пуст.", reply_markup=upcoming_menu_kb())
         return
@@ -159,3 +159,9 @@ async def handle_pending_upcoming_add(msg: Message, state: FSMContext) -> None:
     # New titles go to the end of the list, so show its last page.
     text, kb = await _render_menu(sys.maxsize)
     await msg.answer(f"✅ <b>{esc(title)}</b> добавлен в ожидаемые.\n\n{text}", reply_markup=kb)
+
+
+# Buttons sent before rows were addressed by id carry a list position.
+@router.callback_query(F.data.regexp(r"^(upsel|updel|upmv|upck|upckmv):"))
+async def outdated_upcoming_button(call: CallbackQuery) -> None:
+    await call.answer("Список устарел, откройте его заново.", show_alert=True)

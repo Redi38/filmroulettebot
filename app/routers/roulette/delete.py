@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from aiogram import F
+from aiogram.types import CallbackQuery
 
-from app.db.database import delete_item, get_items
+from app.db.database import delete_item_by_id, get_item_title, get_items_with_ids
 from app.keyboards import (
     CAT_RU,
     CODE_TO_CAT,
@@ -24,7 +25,7 @@ async def delete_menu(call: MessageCallback, callback_data: DeleteMenuCB) -> Non
     await call.answer()
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
-    items = await get_items(cat)
+    items = await get_items_with_ids(cat)
     if not items:
         await safe_edit_text(call.message, f"❌ Список «<b>{ru}</b>» пуст.", reply_markup=edit_menu_kb(cat))
         return
@@ -39,7 +40,7 @@ async def delete_list_page(call: MessageCallback, callback_data: PageCB) -> None
     if cat is None:
         return
     ru = CAT_RU.get(cat, cat)
-    items = await get_items(cat)
+    items = await get_items_with_ids(cat)
     if not items:
         await safe_edit_text(call.message, f"❌ Список «<b>{ru}</b>» пуст.", reply_markup=edit_menu_kb(cat))
         return
@@ -54,14 +55,13 @@ async def delete_list_page(call: MessageCallback, callback_data: PageCB) -> None
 async def delete_item_cb(call: MessageCallback, callback_data: DeleteItemCB) -> None:
     cat = CODE_TO_CAT[callback_data.code]
     ru = CAT_RU.get(cat, cat)
-    items = await get_items(cat)
-    if not (0 <= callback_data.idx < len(items)):
-        await call.answer("⚠ Ошибка удаления.", show_alert=True)
+    title = await get_item_title(cat, callback_data.item_id)
+    if title is None:
+        await call.answer("⚠ Уже удалено. Откройте список заново.", show_alert=True)
         return
     await call.answer()
-    title = items[callback_data.idx]
-    await delete_item(cat, title)
-    items = await get_items(cat)
+    await delete_item_by_id(cat, callback_data.item_id)
+    items = await get_items_with_ids(cat)
     if items:
         # Остаёмся на той же странице, с которой удаляли — иначе после
         # удаления с 3-й страницы список из 40+ тайтлов всегда прыгал бы
@@ -77,3 +77,9 @@ async def delete_item_cb(call: MessageCallback, callback_data: DeleteItemCB) -> 
             f"✅ <b>{esc(title)}</b> удалён. Список «{ru}» теперь пуст.",
             reply_markup=edit_menu_kb(cat),
         )
+
+
+# Buttons sent before rows were addressed by id carry a list position.
+@router.callback_query(F.data.startswith("del:"))
+async def outdated_delete_button(call: CallbackQuery) -> None:
+    await call.answer("Список устарел, откройте его заново.", show_alert=True)

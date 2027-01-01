@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 router = Router()
 require_message(router)
 
-_up_sel_title: BoundedDict[int, str] = BoundedDict()
 _check_cache: BoundedDict[int, list[dict[str, Any]]] = BoundedDict()
 
 CHECK_COOLDOWN = 60  # seconds

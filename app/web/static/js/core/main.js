@@ -4,6 +4,7 @@
 // time, e.g. mountSpinDocks() / the categories bootstrap fetch): nothing
 // else in the app imports a value from them, so without an explicit import
 // here esbuild's bundler would drop them from the graph entirely.
+import "./auto-update.js";
 import "./bg-dust.js";
 import "./dialog-a11y.js";
 import "./bootstrap.js";

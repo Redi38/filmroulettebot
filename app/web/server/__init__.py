@@ -85,6 +85,10 @@ async def _static_cache_headers(request: Request, call_next):
     if path.startswith("/static/") and "Cache-Control" not in response.headers:
         if "/dist/" in path and request.query_params.get("v"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif path == "/static/icons.svg":
+            # Unversioned URL: revalidate, or a reload after a deploy could
+            # still show the old icons.
+            response.headers["Cache-Control"] = "no-cache"
         else:
             response.headers["Cache-Control"] = "public, max-age=3600, must-revalidate"
     return response

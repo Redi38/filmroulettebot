@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.db.database import add_item, delete_item, get_item_counts
 from app.services.titles import next_sequel_title
 
-from ..shared.assets import render_index_html
+from ..shared.assets import app_version, render_index_html
 from ..shared.bodies import SequelBody, SequelResponse
 from ..shared.constants import CATEGORIES, CATEGORY_SHORT
 from ..shared.validation import valid_category
@@ -20,8 +20,15 @@ async def index() -> HTMLResponse:
     # index.html is a tiny template: the bundle URLs get a content-hash
     # query so browsers can cache them forever yet pick up every deploy,
     # and core/constants.js is inlined for the pre-bundle header title.
-    # Never cached itself, so the hashes it carries are always current.
-    return HTMLResponse(render_index_html(), headers={"Cache-Control": "no-cache"})
+    # Never stored itself, so the hashes it carries are always current.
+    # "no-store" rather than "no-cache": a browser restoring its tabs may
+    # reuse a stored copy without revalidating it.
+    return HTMLResponse(render_index_html(), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/version", include_in_schema=False)
+async def api_version() -> JSONResponse:
+    return JSONResponse({"version": app_version()}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/categories")

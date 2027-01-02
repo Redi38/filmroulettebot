@@ -26,13 +26,21 @@ def test_index_is_rendered_not_served_raw(client):
     assert r.status_code == 200
     html = r.text
     assert "{{" not in html, "an unreplaced template placeholder leaked into index.html"
-    assert r.headers["cache-control"] == "no-cache"
+    assert r.headers["cache-control"] == "no-store"
     # constants.js is inlined for the pre-bundle header title.
     assert "const VIEW_TITLES" in html
     assert "function viewTitleFor" in html
     # Both bundles carry a version query.
     assert re.search(r'bundle\.min\.css\?v=[0-9a-f]{12}|bundle\.min\.css\?v=dev', html)
     assert re.search(r'bundle\.min\.js\?v=[0-9a-f]{12}|bundle\.min\.js\?v=dev', html)
+
+
+def test_version_endpoint_matches_the_page(client):
+    html = client.get("/").text
+    r = client.get("/api/version")
+    assert r.headers["cache-control"] == "no-store"
+    assert f'<meta name="app-version" content="{r.json()["version"]}">' in html
+    assert client.get("/static/icons.svg").headers["cache-control"] == "no-cache"
 
 
 def test_history_is_a_panel_on_the_roulette_screen_not_a_section(client):

@@ -24,15 +24,16 @@ from .constants import STATIC_DIR
 
 INDEX_PATH = STATIC_DIR / "index.html"
 CONSTANTS_JS_PATH = STATIC_DIR / "js" / "core" / "constants.js"
+ICONS_PATH = STATIC_DIR / "icons.svg"
 BUNDLES = {
     "JS_BUNDLE": STATIC_DIR / "js" / "dist" / "bundle.min.js",
     "CSS_BUNDLE": STATIC_DIR / "css" / "dist" / "bundle.min.css",
 }
 
-# (path -> (mtime, size)) -> rendered html. Re-rendered only when one of the
+# (path -> (mtime, size)) -> rendered html and its version. Re-rendered only when one of the
 # inputs changes on disk, so dev watch-mode rebuilds are picked up without a
 # restart while a production instance does the work once.
-_render_cache: tuple[tuple[tuple[str, float, int], ...], str] | None = None
+_render_cache: tuple[tuple[tuple[str, float, int], ...], str, str] | None = None
 
 
 def _stat_key(path: Path) -> tuple[str, float, int]:
@@ -63,16 +64,29 @@ def _inline_constants() -> str:
     return src.replace("</script", "<\\/script")
 
 
-def render_index_html() -> str:
+def _render() -> tuple[str, str]:
     global _render_cache
-    inputs = (INDEX_PATH, CONSTANTS_JS_PATH, *BUNDLES.values())
+    inputs = (INDEX_PATH, CONSTANTS_JS_PATH, ICONS_PATH, *BUNDLES.values())
     key = tuple(_stat_key(p) for p in inputs)
     if _render_cache and _render_cache[0] == key:
-        return _render_cache[1]
+        return _render_cache[1], _render_cache[2]
 
     html = INDEX_PATH.read_text(encoding="utf-8")
     for name, path in BUNDLES.items():
         html = html.replace("{{%s_VERSION}}" % name, asset_version(path))
     html = html.replace("{{INLINE_CONSTANTS_JS}}", _inline_constants())
-    _render_cache = (key, html)
-    return html
+    # The page already carries the bundle hashes and the inlined constants,
+    # so hashing it (plus the icon sprite) changes with every visible deploy.
+    version = hashlib.sha256((html + asset_version(ICONS_PATH)).encode()).hexdigest()[:12]
+    html = html.replace("{{APP_VERSION}}", version)
+    _render_cache = (key, html, version)
+    return html, version
+
+
+def render_index_html() -> str:
+    return _render()[0]
+
+
+def app_version() -> str:
+    """What an open tab compares its own page against (js/core/auto-update.js)."""
+    return _render()[1]
